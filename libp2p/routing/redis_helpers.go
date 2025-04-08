@@ -13,6 +13,7 @@ import (
 // redisHelper encapsulates common Redis operations and validation logic
 type redisHelper struct {
 	client *redis.Client
+	logger Logger
 }
 
 // validateAddress validates a single address string
