@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"time"
 
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/redis/go-redis/v9"
@@ -97,23 +96,4 @@ func (h *redisHelper) batchGetRelayInfo(ctx context.Context, relayIDs []string) 
 	}
 
 	return results, nil
-}
-
-// batchRefreshTTL refreshes TTLs for multiple keys in a single pipeline
-func (h *redisHelper) batchRefreshTTL(ctx context.Context, keyMap map[string]time.Duration) error {
-	if len(keyMap) == 0 {
-		return nil
-	}
-
-	// Use pipeline for better performance
-	pipe := h.client.Pipeline()
-	for key, ttl := range keyMap {
-		pipe.Expire(ctx, key, ttl)
-	}
-
-	if _, err := pipe.Exec(ctx); err != nil {
-		return fmt.Errorf("failed to refresh TTLs: %w", err)
-	}
-
-	return nil
 }
