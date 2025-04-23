@@ -11,30 +11,40 @@ import (
 	"go.uber.org/zap"
 )
 
+// Default tuning params
 const (
 	DefaultLatencyWeight     = 0.7
 	DefaultStdDevWeight      = 0.3
 	DefaultRebalanceInterval = 30 * time.Second
 )
 
+// Option customizes the Pool.
 type Option func(*Pool)
 
-// WithWeights lets you tune the scoring function.
 func WithWeights(latency, stddev float64) Option {
 	return func(p *Pool) {
 		p.latencyWeight = latency
 		p.stddevWeight = stddev
 	}
 }
-
-// WithRebalanceInterval changes how often we re‑measure & swap relays.
 func WithRebalanceInterval(d time.Duration) Option {
 	return func(p *Pool) {
 		p.rebalanceInterval = d
 	}
 }
+func WithAbsoluteSwapThreshold(d time.Duration) Option {
+	return func(p *Pool) {
+		p.absoluteSwapThreshold = d
+	}
+}
 
-// WithLogger injects your zap.Logger (default is zap.NewNop()).
+// If all active relays remain in the top (keep + margin) positions,
+// we consider them "good enough" and skip swapping in minor gains.
+func WithPositionMargin(m int) Option {
+	return func(p *Pool) {
+		p.positionMargin = m
+	}
+}
 func WithLogger(l *zap.Logger) Option {
 	return func(p *Pool) {
 		if l != nil {
@@ -43,15 +53,17 @@ func WithLogger(l *zap.Logger) Option {
 	}
 }
 
+// Pool maintains the best N relays.
 type Pool struct {
-	host              host.Host
-	candidates        []string
-	managers          []*RelayManager
-	keep              int
-	latencyWeight     float64
-	stddevWeight      float64
-	rebalanceInterval time.Duration
-	logger            *zap.Logger
+	host                  host.Host
+	managers              []*RelayManager
+	keep                  int
+	latencyWeight         float64
+	stddevWeight          float64
+	rebalanceInterval     time.Duration
+	absoluteSwapThreshold time.Duration
+	positionMargin        int
+	logger                *zap.Logger
 
 	mu       sync.RWMutex
 	active   []*RelayManager
@@ -59,12 +71,8 @@ type Pool struct {
 	done     chan struct{}
 }
 
-// EnableRelays spins up the relay‐pool manager.
-// – ctx         : your top‐level context
-// – h           : your libp2p host
-// – relayAddrs  : slice of multiaddr strings
-// – keep        : how many relays to keep connected
-// – opts        : optional knobs (weights, interval, logger)
+// EnableRelays constructs a Pool, does an initial connect/measure/select/start,
+// then every rebalanceInterval re‑measures and swaps in better relays.
 func EnableRelays(
 	ctx context.Context,
 	h host.Host,
@@ -73,27 +81,28 @@ func EnableRelays(
 	opts ...Option,
 ) (*Pool, error) {
 	if keep <= 0 {
-		return nil, errors.New("keep must be > 0")
+		return nil, errors.New("keep must be >0")
 	}
 	p := &Pool{
-		host:              h,
-		candidates:        relayAddrs,
-		keep:              keep,
-		latencyWeight:     DefaultLatencyWeight,
-		stddevWeight:      DefaultStdDevWeight,
-		rebalanceInterval: DefaultRebalanceInterval,
-		logger:            zap.NewNop(),
-		done:              make(chan struct{}),
+		host:                  h,
+		keep:                  keep,
+		latencyWeight:         DefaultLatencyWeight,
+		stddevWeight:          DefaultStdDevWeight,
+		rebalanceInterval:     DefaultRebalanceInterval,
+		absoluteSwapThreshold: 20 * time.Millisecond, // zero = swap on any improvement
+		positionMargin:        3,                     // zero = active must stay in top‐keep
+		logger:                zap.NewNop(),
+		done:                  make(chan struct{}),
 	}
 	for _, opt := range opts {
 		opt(p)
 	}
-	p.logger.Info("starting EnableRelays",
-		zap.Int("candidates", len(relayAddrs)),
+	p.logger.Info("EnableRelays starting",
 		zap.Int("keep", keep),
+		zap.Int("candidates", len(relayAddrs)),
 	)
 
-	// build managers
+	// build RelayManagers
 	for _, addr := range relayAddrs {
 		rm, err := NewRelayManager(h, addr, p.logger)
 		if err != nil {
@@ -102,12 +111,11 @@ func EnableRelays(
 		p.managers = append(p.managers, rm)
 	}
 
-	// initial measurement + connect + start
+	// initial rebalance: connect+measure all, pick top‑keep, start/stop
 	if err := p.rebalanceOnce(ctx); err != nil {
 		return nil, err
 	}
-
-	// periodic rebalancer
+	// spawn periodic rebalance
 	go p.loop(ctx)
 	return p, nil
 }
@@ -121,7 +129,7 @@ func (p *Pool) Stop() {
 		for _, rm := range p.active {
 			rm.Stop()
 		}
-		p.logger.Info("Pool stopped")
+		p.logger.Info("pool stopped")
 	})
 }
 
@@ -137,38 +145,35 @@ func (p *Pool) loop(ctx context.Context) {
 			return
 		case <-ticker.C:
 			if err := p.rebalanceOnce(ctx); err != nil {
-				p.logger.Error("rebalanceOnce failed", zap.Error(err))
+				p.logger.Error("rebalance failed", zap.Error(err))
 			}
 		}
 	}
 }
 
-// rebalanceOnce measures *all* candidates in parallel,
-// picks the best `keep`, starts new ones, stops dropped ones.
+// rebalanceOnce measure‑selects the best `keep` relays,
+// starts any newly chosen ones, stops any dropped ones.
 func (p *Pool) rebalanceOnce(ctx context.Context) error {
-	p.logger.Debug("rebalanceOnce start")
 	type scored struct {
 		rm    *RelayManager
 		avg   time.Duration
 		sd    time.Duration
 		score float64
 	}
-
 	var (
 		wg         sync.WaitGroup
 		mu         sync.Mutex
 		scoredList []scored
 	)
+
 	for _, rm := range p.managers {
 		wg.Add(1)
 		go func(rm *RelayManager) {
 			defer wg.Done()
 			stats, err := rm.ConnectAndMeasureLatency(ctx)
 			if err != nil {
-				p.logger.Warn("measurement failed",
-					zap.String("peer", rm.info.ID.String()),
-					zap.Error(err),
-				)
+				p.logger.Warn("measure failed",
+					zap.String("peer", rm.info.ID.String()), zap.Error(err))
 				return
 			}
 			sc := float64(stats.Average)*p.latencyWeight +
@@ -182,44 +187,96 @@ func (p *Pool) rebalanceOnce(ctx context.Context) error {
 	wg.Wait()
 
 	if len(scoredList) < p.keep {
-		return errors.New("not enough healthy relays to pick from")
+		return errors.New("not enough healthy relays")
 	}
 	sort.Slice(scoredList, func(i, j int) bool {
 		return scoredList[i].score < scoredList[j].score
 	})
 
+	// copy old active set
+	p.mu.RLock()
+	oldActive := append([]*RelayManager(nil), p.active...)
+	p.mu.RUnlock()
+
+	// 2) if any active is currently disconnected → force swap
+	forceSwap := false
+	for _, rm := range oldActive {
+		if !rm.isConnected.Load() {
+			p.logger.Info("active relay disconnected, forcing rebalance",
+				zap.String("peer", rm.info.ID.String()))
+			forceSwap = true
+			break
+		}
+	}
+
+	// 3) find worst‐active (highest index) and best‐outside (first non‐active)
+	var (
+		worstIdx, bestOutIdx  = -1, -1
+		worstScore, bestScore float64
+	)
+	// build a quick lookup for oldActive
+	activeSet := make(map[*RelayManager]struct{}, len(oldActive))
+	for _, a := range oldActive {
+		activeSet[a] = struct{}{}
+	}
+	for idx, sc := range scoredList {
+		if _, isActive := activeSet[sc.rm]; isActive {
+			if idx > worstIdx {
+				worstIdx = idx
+				worstScore = sc.score
+			}
+		} else if bestOutIdx < 0 {
+			bestOutIdx = idx
+			bestScore = sc.score
+		}
+	}
+
+	// 4) decide if we skip a minor swap
+	if !forceSwap && worstIdx >= 0 && bestOutIdx >= 0 {
+		// how much better is outside?
+		diff := worstScore - bestScore // >0 means outside is better
+		// skip if:
+		//   diff <= threshold  AND  worstIdx < keep+margin
+		if diff <= float64(p.absoluteSwapThreshold) && worstIdx < p.keep+p.positionMargin {
+			p.logger.Debug("skipping rebalance: minor improvement",
+				zap.Float64("diff_ns", diff),
+				zap.Duration("threshold", p.absoluteSwapThreshold),
+				zap.Int("worstPos", worstIdx),
+				zap.Int("keep+margin", p.keep+p.positionMargin),
+			)
+			return nil
+		}
+	}
+
+	// 5) perform the swap (same as before)
 	best := make([]*RelayManager, p.keep)
 	for i := 0; i < p.keep; i++ {
 		best[i] = scoredList[i].rm
 	}
-
-	// compute who to stop/start
 	p.mu.Lock()
 	toStop := difference(p.active, best)
 	toStart := difference(best, p.active)
 	p.active = best
 	p.mu.Unlock()
 
-	for _, rm := range toStart {
-		p.logger.Info("starting relay", zap.String("peer", rm.info.ID.String()))
-		rm.Start(ctx)
-	}
 	for _, rm := range toStop {
 		p.logger.Info("stopping relay", zap.String("peer", rm.info.ID.String()))
 		rm.Stop()
 	}
+	for _, rm := range toStart {
+		p.logger.Info("starting relay", zap.String("peer", rm.info.ID.String()))
+		rm.Start(ctx)
+	}
 
+	// log final active list
 	peers := make([]string, len(best))
 	for i, rm := range best {
 		peers[i] = rm.info.ID.String()
 	}
-	p.logger.Info("rebalance complete",
-		zap.Strings("activePeers", peers),
-	)
+	p.logger.Info("rebalance complete", zap.Strings("active", peers))
 	return nil
 }
 
-// difference(a,b) = elements in a NOT in b
 func difference(a, b []*RelayManager) []*RelayManager {
 	var out []*RelayManager
 	for _, x := range a {

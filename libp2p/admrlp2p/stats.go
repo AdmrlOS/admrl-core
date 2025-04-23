@@ -5,14 +5,14 @@ import (
 	"time"
 )
 
-// LatencyStats holds both raw samples and aggregates.
+// LatencyStats holds samples plus avg/stddev.
 type LatencyStats struct {
 	Samples []time.Duration
 	Average time.Duration
 	StdDev  time.Duration
 }
 
-// calculateStats does one‐pass avg+variance→stddev.
+// calculateStats runs an O(N) pass to compute avg and stddev.
 func calculateStats(measurements []time.Duration) *LatencyStats {
 	n := len(measurements)
 	if n == 0 {

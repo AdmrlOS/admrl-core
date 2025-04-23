@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -26,32 +27,30 @@ const (
 	ReservationRefreshInterval = 45 * time.Second
 )
 
+// RelayManager manages one relay: connect, reserve, heartbeat, refresh, reconnect.
 type RelayManager struct {
 	host        host.Host
 	info        *peer.AddrInfo
 	isConnected atomic.Bool
-	hbState     *heartbeatState
-	resvState   *reservationState
+
+	// background loops
+	cancelHB context.CancelFunc
+	notifyNb *network.NotifyBundle
+
+	// channels & mutexes
 	reconnectCh chan struct{}
-	cancelHB    context.CancelFunc
-	logger      *zap.Logger
+	mu          sync.Mutex
+
+	// stats
+	hbLast time.Time
+	hbOK   bool
+
+	logger *zap.Logger
 }
 
-type heartbeatState struct {
-	last time.Time
-	ok   bool
-}
-
-type reservationState struct {
-	r    *circuit.Reservation
-	last time.Time
-}
-
-func NewRelayManager(
-	h host.Host,
-	addr string,
-	logger *zap.Logger,
-) (*RelayManager, error) {
+// NewRelayManager builds one manager.
+// addr is a multiaddr string; logger is optional.
+func NewRelayManager(h host.Host, addr string, logger *zap.Logger) (*RelayManager, error) {
 	ai, err := peer.AddrInfoFromString(addr)
 	if err != nil {
 		return nil, fmt.Errorf("invalid relay addr: %w", err)
@@ -63,13 +62,14 @@ func NewRelayManager(
 		host:        h,
 		info:        ai,
 		reconnectCh: make(chan struct{}, 1),
-		hbState:     &heartbeatState{last: time.Now(), ok: true},
-		resvState:   &reservationState{},
+		hbLast:      time.Now(),
+		hbOK:        true,
 		logger:      logger.Named("RelayManager").With(zap.String("peer", ai.ID.String())),
 	}, nil
 }
 
-// ConnectAndMeasureLatency ensures a connection/reservation, then runs 3–5 heartbeats.
+// ConnectAndMeasureLatency dials+reserves then does 3–5 heartbeats.
+// NO background loops or notifications are started here.
 func (rm *RelayManager) ConnectAndMeasureLatency(ctx context.Context) (*LatencyStats, error) {
 	if err := rm.connect(ctx); err != nil {
 		return nil, err
@@ -77,6 +77,7 @@ func (rm *RelayManager) ConnectAndMeasureLatency(ctx context.Context) (*LatencyS
 	return rm.measure(ctx)
 }
 
+// measure runs N heartbeats and returns avg+stddev.
 func (rm *RelayManager) measure(ctx context.Context) (*LatencyStats, error) {
 	n := 3 + rand.IntN(3)
 	samples := make([]time.Duration, 0, n)
@@ -88,29 +89,27 @@ func (rm *RelayManager) measure(ctx context.Context) (*LatencyStats, error) {
 		samples = append(samples, d)
 	}
 	stats := calculateStats(samples)
-	rm.logger.Debug("measured latency",
+	rm.logger.Debug("latency measured",
 		zap.Duration("avg", stats.Average),
 		zap.Duration("stddev", stats.StdDev),
 	)
 	return stats, nil
 }
 
+// connect does host.Connect + circuit.Reserve with exponential backoff.
 func (rm *RelayManager) connect(ctx context.Context) error {
 	backoff := RetryInterval
 	for i := 0; i < MaxRetryAttempts; i++ {
 		if err := rm.host.Connect(ctx, *rm.info); err == nil {
-			// got a streamable connection, now reserve
 			rv, err := circuit.Reserve(ctx, rm.host, *rm.info)
 			if err != nil {
 				rm.logger.Error("initial reservation failed", zap.Error(err))
 				return err
 			}
-			rm.resvState.r = rv
-			rm.resvState.last = time.Now()
 			rm.isConnected.Store(true)
-			rm.logger.Info("initial reservation obtained",
-				zap.String("expires", rv.Expiration.Format(time.RFC3339)),
-			)
+			rm.hbLast = time.Now()
+			rm.hbOK = true
+			rm.logger.Info("reserved", zap.String("expires", rv.Expiration.Format(time.RFC3339)))
 			return nil
 		}
 		select {
@@ -123,45 +122,73 @@ func (rm *RelayManager) connect(ctx context.Context) error {
 	return fmt.Errorf("max retry attempts reached")
 }
 
-// Start spins up the heartbeat, reservation‐refresh and reconnect loops.
+// Start begins background loops. If not yet connected, it will call connect once.
 func (rm *RelayManager) Start(ctx context.Context) {
+	rm.mu.Lock()
+	defer rm.mu.Unlock()
 	if rm.cancelHB != nil {
 		return // already running
 	}
+
+	if !rm.isConnected.Load() {
+		if err := rm.connect(ctx); err != nil {
+			rm.logger.Error("start: final connect failed", zap.Error(err))
+			return
+		}
+	}
+
 	ctx, cancel := context.WithCancel(ctx)
 	rm.cancelHB = cancel
 
-	// watch for disconnections
-	rm.host.Network().Notify(&network.NotifyBundle{
+	// register network notifications
+	nb := &network.NotifyBundle{
+		ConnectedF: func(_ network.Network, c network.Conn) {
+			if c.RemotePeer() == rm.info.ID {
+				rm.logger.Info("network connected")
+				rm.hbOK = true
+				rm.hbLast = time.Now()
+			}
+		},
 		DisconnectedF: func(_ network.Network, c network.Conn) {
 			if c.RemotePeer() == rm.info.ID {
-				rm.logger.Warn("network reported disconnect")
-				rm.hbState.ok = false
+				rm.logger.Warn("network disconnected")
+				rm.hbOK = false
 				select {
 				case rm.reconnectCh <- struct{}{}:
 				default:
 				}
 			}
 		},
-	})
+	}
+	rm.notifyNb = nb
+	rm.host.Network().Notify(nb)
 
+	// start loops
 	go rm.handleReconnections(ctx)
 	go rm.runHeartbeat(ctx)
 	go rm.runRefresh(ctx)
+	rm.logger.Info("background loops started")
 }
 
-// Stop terminates all background loops and closes connections.
+// Stop cancels background loops, de‑registers notifications, closes peer.
 func (rm *RelayManager) Stop() {
+	rm.mu.Lock()
 	if rm.cancelHB != nil {
 		rm.cancelHB()
 		rm.cancelHB = nil
 	}
+	if rm.notifyNb != nil {
+		rm.host.Network().StopNotify(rm.notifyNb)
+		rm.notifyNb = nil
+	}
+	rm.mu.Unlock()
+
 	rm.host.Network().ClosePeer(rm.info.ID)
 	rm.isConnected.Store(false)
 	rm.logger.Info("stopped")
 }
 
-// handleReconnections does an immediate reconnect whenever triggered.
+// handleReconnections listens on reconnectCh and re‑attempts connect+reserve.
 func (rm *RelayManager) handleReconnections(ctx context.Context) {
 	for {
 		select {
@@ -170,26 +197,27 @@ func (rm *RelayManager) handleReconnections(ctx context.Context) {
 		case <-rm.reconnectCh:
 			rm.logger.Info("reconnect triggered")
 			if err := rm.connect(ctx); err != nil {
-				rm.logger.Error("reconnection failed", zap.Error(err))
+				rm.logger.Error("reconnect failed", zap.Error(err))
 			} else {
-				rm.logger.Info("reconnected successfully")
+				rm.logger.Info("reconnected")
 			}
 		}
 	}
 }
 
-// runHeartbeat sends periodic pings, fires reconnectCh on timeout/failure.
+// runHeartbeat pings every HeartbeatInterval, triggers reconnect on timeout/fail.
 func (rm *RelayManager) runHeartbeat(ctx context.Context) {
-	t := time.NewTicker(HeartbeatInterval)
-	defer t.Stop()
+	ticker := time.NewTicker(HeartbeatInterval)
+	defer ticker.Stop()
+
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
-			if rm.hbState.ok && time.Since(rm.hbState.last) > HeartbeatTimeout {
+		case <-ticker.C:
+			if rm.hbOK && time.Since(rm.hbLast) > HeartbeatTimeout {
 				rm.logger.Warn("heartbeat timeout")
-				rm.hbState.ok = false
+				rm.hbOK = false
 				select {
 				case rm.reconnectCh <- struct{}{}:
 				default:
@@ -198,8 +226,8 @@ func (rm *RelayManager) runHeartbeat(ctx context.Context) {
 			}
 			if _, err := rm.sendHeartbeat(ctx); err != nil {
 				rm.logger.Warn("heartbeat failed", zap.Error(err))
-				if rm.hbState.ok {
-					rm.hbState.ok = false
+				if rm.hbOK {
+					rm.hbOK = false
 					select {
 					case rm.reconnectCh <- struct{}{}:
 					default:
@@ -210,15 +238,16 @@ func (rm *RelayManager) runHeartbeat(ctx context.Context) {
 	}
 }
 
-// runRefresh periodically re‑reserves the circuit. reconnectCh on error.
+// runRefresh periodically re‑reserves the circuit; on error triggers reconnect.
 func (rm *RelayManager) runRefresh(ctx context.Context) {
-	t := time.NewTicker(ReservationRefreshInterval)
-	defer t.Stop()
+	ticker := time.NewTicker(ReservationRefreshInterval)
+	defer ticker.Stop()
+
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
+		case <-ticker.C:
 			rv, err := circuit.Reserve(ctx, rm.host, *rm.info)
 			if err != nil {
 				rm.logger.Error("reservation refresh failed", zap.Error(err))
@@ -228,16 +257,12 @@ func (rm *RelayManager) runRefresh(ctx context.Context) {
 				}
 				continue
 			}
-			rm.resvState.r = rv
-			rm.resvState.last = time.Now()
-			rm.logger.Info("reservation refreshed",
-				zap.String("expires", rv.Expiration.Format(time.RFC3339)),
-			)
+			rm.logger.Info("reservation refreshed", zap.String("expires", rv.Expiration.Format(time.RFC3339)))
 		}
 	}
 }
 
-// sendHeartbeat streams “ping”→“pong” and returns RTT.
+// sendHeartbeat streams ping→pong and measures RTT.
 func (rm *RelayManager) sendHeartbeat(ctx context.Context) (time.Duration, error) {
 	start := time.Now()
 	s, err := rm.host.NewStream(ctx, rm.info.ID, protocol.ID(HeartbeatProtocol))
@@ -256,9 +281,9 @@ func (rm *RelayManager) sendHeartbeat(ctx context.Context) (time.Duration, error
 	if string(buf) != "pong" {
 		return 0, fmt.Errorf("bad pong: %q", buf)
 	}
-	d := time.Since(start)
-	rm.hbState.last = time.Now()
-	rm.hbState.ok = true
-	rm.logger.Debug("heartbeat success", zap.Duration("rtt", d))
-	return d, nil
+	rtt := time.Since(start)
+	rm.hbLast = time.Now()
+	rm.hbOK = true
+	rm.logger.Debug("heartbeat ok", zap.Duration("rtt", rtt))
+	return rtt, nil
 }
