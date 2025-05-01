@@ -2,7 +2,7 @@ module github.com/qdynamicsco/admrl-core/libp2p/device
 
 go 1.24.0
 
-replace github.com/qdynamicsco/admrl-core/libp2p/client => /Users/aturner/Code/go/src/github.com/qdynamicsco/admrl-core/libp2p/client
+//replace github.com/qdynamicsco/admrl-core/libp2p/client => /Users/aturner/Code/go/src/github.com/qdynamicsco/admrl-core/libp2p/client
 
 require (
 	github.com/libp2p/go-libp2p v0.41.1
