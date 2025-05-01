@@ -43,6 +43,7 @@ func WithLogger(logger *zap.Logger) TransportOpt { // Changed parameter type to 
 
 // New creates a new Transport with the given private key and optional configuration.
 func New(privKey ci.PrivKey, opts ...TransportOpt) *Transport {
+	fmt.Println("HIIII\n\n\n")
 	id, err := peer.IDFromPrivateKey(privKey)
 	if err != nil {
 		// Using panic here as it was in the original, but consider error return
