@@ -844,3 +844,113 @@ func (r *RedisRoutingProvider) Close() error {
 	// We don't close the client here since it was provided externally
 	return nil
 }
+
+// RelayHealthStatus represents the health status of a relay
+type RelayHealthStatus struct {
+	RelayID        peer.ID       `json:"relay_id"`
+	IsOnline       bool          `json:"is_online"`
+	LastSeen       time.Time     `json:"last_seen"`
+	ConnectedPeers int           `json:"connected_peers"`
+	Addresses      []string      `json:"addresses,omitempty"`
+	TimeSinceSeen  time.Duration `json:"time_since_seen_seconds"`
+}
+
+// GetRelayHealth returns the current health status of a relay
+func (r *RedisRoutingProvider) GetRelayHealth(ctx context.Context, relayID peer.ID) (*RelayHealthStatus, error) {
+	ctx, cancel := ensureContextTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	if relayID == "" {
+		return nil, fmt.Errorf("relay ID is required")
+	}
+
+	// Get relay information
+	relayInfo, err := r.GetRelayInfo(ctx, relayID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get relay info: %w", err)
+	}
+
+	// Get connected peers count
+	connectedPeers, err := r.client.SCard(ctx, relayPrefix+relayID.String()).Result()
+	if err != nil && err != redis.Nil {
+		return nil, fmt.Errorf("failed to get connected peers count: %w", err)
+	}
+
+	// Calculate time since last update
+	timeSinceSeen := time.Since(relayInfo.UpdatedAt)
+
+	// Determine if relay is online based on last update time
+	isOnline := timeSinceSeen <= maxHealthAge
+
+	return &RelayHealthStatus{
+		RelayID:        relayID,
+		IsOnline:       isOnline,
+		LastSeen:       relayInfo.UpdatedAt,
+		ConnectedPeers: int(connectedPeers),
+		Addresses:      relayInfo.Addresses,
+		TimeSinceSeen:  timeSinceSeen,
+	}, nil
+}
+
+// GetAllRelaysHealth returns the health status of all known relays
+func (r *RedisRoutingProvider) GetAllRelaysHealth(ctx context.Context) (map[peer.ID]*RelayHealthStatus, error) {
+	ctx, cancel := ensureContextTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	// Scan for all relay keys
+	pattern := addrPrefix + "*"
+	relayKeys := []string{}
+	var cursor uint64
+
+	for {
+		keys, nextCursor, err := r.client.Scan(ctx, cursor, pattern, 100).Result()
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan relay keys: %w", err)
+		}
+
+		relayKeys = append(relayKeys, keys...)
+
+		if nextCursor == 0 {
+			break
+		}
+		cursor = nextCursor
+	}
+
+	if len(relayKeys) == 0 {
+		return map[peer.ID]*RelayHealthStatus{}, nil
+	}
+
+	// Extract relay IDs from keys
+	relayIDs := make([]string, len(relayKeys))
+	for i, key := range relayKeys {
+		relayIDs[i] = strings.TrimPrefix(key, addrPrefix)
+	}
+
+	r.logger.Debug("Getting health for relays", "count", len(relayIDs))
+
+	// Get health status for each relay
+	healthStatuses := make(map[peer.ID]*RelayHealthStatus)
+
+	for _, idStr := range relayIDs {
+		id, err := peer.Decode(idStr)
+		if err != nil {
+			r.logger.Warn("Skipping invalid relay ID", "relayID", idStr, "error", err)
+			continue
+		}
+
+		// Get health for this specific relay
+		status, err := r.GetRelayHealth(ctx, id)
+		if err != nil {
+			r.logger.Warn("Failed to get health for relay", "relayID", id.String(), "error", err)
+			continue
+		}
+
+		healthStatuses[id] = status
+	}
+
+	r.logger.Info("Retrieved health status for relays",
+		"requested", len(relayIDs),
+		"successful", len(healthStatuses))
+
+	return healthStatuses, nil
+}

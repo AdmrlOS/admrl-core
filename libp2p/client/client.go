@@ -6,6 +6,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
@@ -109,11 +110,49 @@ func (c *Client) RegisterStreamHandler(protocolID protocol.ID, handler network.S
 
 // initHost initializes the libp2p host with hybrid cryptography transport
 func (c *Client) initHost() (host.Host, error) {
-	// Generate dual key pair
-	privKey, pubKey, err := dual.GenerateDualKeyPair(crypto.Ed25519, 0)
-	if err != nil {
-		return nil, fmt.Errorf("failed to generate dual key pair: %v", err)
+	var privKey *dual.DualPrivateKey
+	var pubKey *dual.DualPublicKey
+	var err error
+
+	// Check if we should load or generate keys
+	if c.config.KeysDirectory != "" && !c.config.ForceNewKey {
+		// Try to load existing keys
+		keyPath := filepath.Join(c.config.KeysDirectory, c.config.KeyFilename)
+		if _, err := os.Stat(keyPath); err == nil {
+			c.logger.Sugar().Infof("Loading existing key from %s", keyPath)
+			privKey, pubKey, err = dual.LoadKeyPair(keyPath)
+			if err != nil {
+				c.logger.Sugar().Warnf("Failed to load existing key: %v. Generating new key.", err)
+				// Fall through to key generation
+			} else {
+				// Successfully loaded key
+				c.logger.Sugar().Info("Successfully loaded existing key")
+			}
+		} else {
+			c.logger.Sugar().Infof("No existing key found at %s", keyPath)
+		}
 	}
+
+	// Generate new keys if not loaded or if forced
+	if privKey == nil || c.config.ForceNewKey {
+		c.logger.Sugar().Info("Generating new dual key pair")
+		privKey, pubKey, err = dual.GenerateDualKeyPairWithLogger(crypto.Ed25519, 0, c.logger)
+		if err != nil {
+			return nil, fmt.Errorf("failed to generate dual key pair: %v", err)
+		}
+
+		// Save the new key if directory is specified
+		if c.config.KeysDirectory != "" {
+			keyPath := filepath.Join(c.config.KeysDirectory, c.config.KeyFilename)
+			c.logger.Sugar().Infof("Saving new key to %s", keyPath)
+			err = dual.SaveKeyPair(privKey, keyPath)
+			if err != nil {
+				c.logger.Sugar().Warnf("Failed to save key: %v", err)
+				// Continue anyway since we have the key in memory
+			}
+		}
+	}
+
 	c.pubkey = pubKey
 
 	// Create hybrid transport

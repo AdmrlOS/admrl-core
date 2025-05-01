@@ -74,3 +74,21 @@ func WithRelayPoolSettings(
 		c.StdDevWeight = stddevWeight
 	}
 }
+
+func WithKeysDirectory(dir string) Option {
+	return func(c *Config) {
+		c.KeysDirectory = dir
+	}
+}
+
+func WithKeyFilename(filename string) Option {
+	return func(c *Config) {
+		c.KeyFilename = filename
+	}
+}
+
+func WithForceNewKey(forceNew bool) Option {
+	return func(c *Config) {
+		c.ForceNewKey = forceNew
+	}
+}

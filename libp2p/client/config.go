@@ -14,6 +14,12 @@ type Config struct {
 	ProtocolIDs       []string
 	StatusInterval    time.Duration
 	EnablePrintStatus bool
+
+	// Key management
+	KeysDirectory string // Directory to store key files
+	KeyFilename   string // Name of the key file (default: "node.key")
+	ForceNewKey   bool   // If true, always generate a new key even if one exists
+
 	// Relay settings
 	RelayAddrs        []string
 	RelaysToMaintain  int
@@ -22,6 +28,7 @@ type Config struct {
 	PositionMargin    int
 	LatencyWeight     float64
 	StdDevWeight      float64
+
 	// Logging
 	Logger *zap.Logger
 }
@@ -34,6 +41,11 @@ func DefaultConfig() *Config {
 		ProtocolIDs:       []string{DefaultProtocolID},
 		StatusInterval:    30 * time.Second,
 		EnablePrintStatus: true,
+
+		KeysDirectory: "", // Empty means don't store persistently
+		KeyFilename:   "node.key",
+		ForceNewKey:   false,
+
 		RelaysToMaintain:  2,
 		RebalanceInterval: 1 * time.Minute,
 		SwapThreshold:     10 * time.Millisecond,
