@@ -45,6 +45,8 @@ type RelayManager struct {
 	hbLast time.Time
 	hbOK   bool
 
+	loopWg sync.WaitGroup
+
 	logger *zap.Logger
 }
 
@@ -164,35 +166,71 @@ func (rm *RelayManager) Start(ctx context.Context) {
 	rm.host.Network().Notify(nb)
 
 	// start loops
-	go rm.handleReconnections(ctx)
-	go rm.runHeartbeat(ctx)
-	go rm.runRefresh(ctx)
+	rm.loopWg.Add(3) // Add 3 for the three goroutines
+	go func() {
+		defer rm.loopWg.Done()
+		rm.handleReconnections(ctx)
+	}()
+	go func() {
+		defer rm.loopWg.Done()
+		rm.runHeartbeat(ctx)
+	}()
+	go func() {
+		defer rm.loopWg.Done()
+		rm.runRefresh(ctx)
+	}()
 	rm.logger.Info("background loops started")
 }
 
 // Stop cancels background loops, de‑registers notifications, closes peer.
 func (rm *RelayManager) Stop() {
+	rm.logger.Info("RelayManager stopping...")
+
+	// Cancel context and unregister notifications
 	rm.mu.Lock()
 	if rm.cancelHB != nil {
+		rm.logger.Debug("Cancelling background context")
 		rm.cancelHB()
-		rm.cancelHB = nil
+		rm.cancelHB = nil // Prevent double cancel
 	}
+
 	if rm.notifyNb != nil {
+		rm.logger.Debug("Unregistering network notifications")
 		rm.host.Network().StopNotify(rm.notifyNb)
 		rm.notifyNb = nil
 	}
 	rm.mu.Unlock()
 
-	rm.host.Network().ClosePeer(rm.info.ID)
+	// Wait for background goroutines to exit
+	waitDone := make(chan struct{})
+	go func() {
+		rm.logger.Debug("Waiting for background goroutines to exit")
+		rm.loopWg.Wait()
+		close(waitDone)
+	}()
+
+	// Wait with timeout
+	select {
+	case <-waitDone:
+		rm.logger.Debug("All background goroutines exited cleanly")
+	case <-time.After(3 * time.Second):
+		rm.logger.Warn("Timed out waiting for background goroutines, forcing shutdown")
+	}
+
 	rm.isConnected.Store(false)
-	rm.logger.Info("stopped")
+	rm.logger.Info("RelayManager stopped")
 }
 
 // handleReconnections listens on reconnectCh and re‑attempts connect+reserve.
 func (rm *RelayManager) handleReconnections(ctx context.Context) {
+	defer func() {
+		rm.logger.Debug("handleReconnections goroutine exiting")
+	}()
+
 	for {
 		select {
 		case <-ctx.Done():
+			rm.logger.Debug("handleReconnections received context done")
 			return
 		case <-rm.reconnectCh:
 			rm.logger.Info("reconnect triggered")

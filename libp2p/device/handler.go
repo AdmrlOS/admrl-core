@@ -8,6 +8,7 @@ import (
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/qdynamicsco/admrl-core/api/device"
 	p2pclient "github.com/qdynamicsco/admrl-core/libp2p/client"
+	"github.com/qdynamicsco/admrl-core/logger"
 )
 
 // New creates a new device command handler
@@ -16,7 +17,7 @@ func New(client *p2pclient.Client, options ...Option) (*DeviceHandler, error) {
 	config := &Config{
 		ProtocolID: ProtocolID,
 		Handlers:   NewDefaultHandlers(),
-		Logger:     client.GetLogger(),
+		Logger:     logger.L(),
 	}
 
 	// Apply options

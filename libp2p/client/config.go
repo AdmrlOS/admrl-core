@@ -2,35 +2,31 @@ package client
 
 import (
 	"time"
-
-	"go.uber.org/zap"
 )
 
-// Config contains the configuration for the p2p client
+// Config holds all the options for your P2P client.
 type Config struct {
-	// General settings
-	PSK               string
-	ListenPort        int
-	ProtocolIDs       []string
-	StatusInterval    time.Duration
+	// private network PSK
+	PSK string
+	// dual‐keypair storage
+	KeysDirectory string
+	KeyFilename   string
+	ForceNewKey   bool
+	// listening port (0 => random)
+	ListenPort int
+	// relay addresses + how many to keep open
+	RelayAddrs       []string
+	RelaysToMaintain int
+	// relay‐pool tuning
+	RebalanceInterval           time.Duration
+	SwapThreshold               time.Duration
+	PositionMargin              int
+	LatencyWeight, StdDevWeight float64
+	// automatic status printing
 	EnablePrintStatus bool
-
-	// Key management
-	KeysDirectory string // Directory to store key files
-	KeyFilename   string // Name of the key file (default: "node.key")
-	ForceNewKey   bool   // If true, always generate a new key even if one exists
-
-	// Relay settings
-	RelayAddrs        []string
-	RelaysToMaintain  int
-	RebalanceInterval time.Duration
-	SwapThreshold     time.Duration
-	PositionMargin    int
-	LatencyWeight     float64
-	StdDevWeight      float64
-
-	// Logging
-	Logger *zap.Logger
+	StatusInterval    time.Duration
+	// protocol IDs to register
+	ProtocolIDs []string
 }
 
 // DefaultConfig returns a default configuration
@@ -41,11 +37,9 @@ func DefaultConfig() *Config {
 		ProtocolIDs:       []string{DefaultProtocolID},
 		StatusInterval:    30 * time.Second,
 		EnablePrintStatus: true,
-
-		KeysDirectory: "", // Empty means don't store persistently
-		KeyFilename:   "node.key",
-		ForceNewKey:   false,
-
+		KeysDirectory:     "", // Empty means don't store persistently
+		KeyFilename:       "node.key",
+		ForceNewKey:       false,
 		RelaysToMaintain:  2,
 		RebalanceInterval: 1 * time.Minute,
 		SwapThreshold:     10 * time.Millisecond,

@@ -56,6 +56,7 @@ type SystemStats struct {
 	NetworkTxBytes int64         `gob:"networkTxBytes"`
 	Temperature    float64       `gob:"temperatureCelsius"`
 	LastReboot     time.Time     `gob:"lastReboot"`
+	OSVersion      string        `gob:"osVersion"`
 }
 
 // OSUpdateConfig represents OS update configuration

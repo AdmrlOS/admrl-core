@@ -122,17 +122,52 @@ func EnableRelays(
 
 // Stop tears down all active relays.
 func (p *Pool) Stop() {
+	p.logger.Info("Pool stopping...")
+
 	p.stopOnce.Do(func() {
+		// Signal loop to exit
 		close(p.done)
+		p.logger.Info("Signaled background loop to exit")
+
+		// Acquire the mutex before modifying active
 		p.mu.RLock()
-		defer p.mu.RUnlock()
-		for _, rm := range p.active {
-			rm.Stop()
+		activeManagers := make([]*RelayManager, len(p.active))
+		copy(activeManagers, p.active)
+		p.mu.RUnlock()
+
+		p.logger.Info("Stopping active relay managers", zap.Int("count", len(activeManagers)))
+
+		// Create a timeout context for stopping relay managers
+		stopCtx, stopCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer stopCancel()
+
+		// Use a WaitGroup with timeout
+		var wg sync.WaitGroup
+		for _, rm := range activeManagers {
+			wg.Add(1)
+			go func(manager *RelayManager) {
+				defer wg.Done()
+				manager.Stop()
+			}(rm)
 		}
-		p.logger.Info("pool stopped")
+
+		// Wait with timeout
+		wgDone := make(chan struct{})
+		go func() {
+			wg.Wait()
+			close(wgDone)
+		}()
+
+		select {
+		case <-wgDone:
+			p.logger.Info("All relay managers stopped gracefully")
+		case <-stopCtx.Done():
+			p.logger.Warn("Some relay managers did not stop within timeout, continuing shutdown")
+		}
+
+		p.logger.Info("Pool stopped")
 	})
 }
-
 func (p *Pool) loop(ctx context.Context) {
 	ticker := time.NewTicker(p.rebalanceInterval)
 	defer ticker.Stop()

@@ -3,7 +3,6 @@ package client
 import (
 	"context"
 	"fmt"
-	"log"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -20,7 +19,7 @@ import (
 	"github.com/qdynamicsco/admrl-core/libp2p/admrlp2p"
 	"github.com/qdynamicsco/admrl-core/libp2p/dual"
 	"github.com/qdynamicsco/admrl-core/libp2p/hcrypto"
-	"go.uber.org/zap"
+	"github.com/qdynamicsco/admrl-core/logger"
 )
 
 // New creates a new p2p client
@@ -34,19 +33,10 @@ func New(ctx context.Context, options ...Option) (*Client, error) {
 		option(config)
 	}
 
-	// Create logger if not provided
-	if config.Logger == nil {
-		var err error
-		config.Logger, err = zap.NewDevelopment()
-		if err != nil {
-			return nil, fmt.Errorf("failed to create default logger: %v", err)
-		}
-	}
-
+	// Create client
 	client := &Client{
 		ctx:            clientCtx,
 		cancelFunc:     clientCancel,
-		logger:         config.Logger,
 		relayAddrs:     config.RelayAddrs,
 		config:         config,
 		streamHandlers: make(map[protocol.ID]network.StreamHandler),
@@ -65,11 +55,11 @@ func (c *Client) Start() error {
 	c.host = host
 
 	// Print local peer info
-	c.logger.Sugar().Infof("Client ID: %s", host.ID().String())
+	logger.Info("Client started", "id", host.ID().String())
 	if len(host.Addrs()) > 0 {
-		c.logger.Sugar().Info("Listening on addresses:")
+		logger.Info("Listening on addresses")
 		for _, addr := range host.Addrs() {
-			c.logger.Sugar().Infof("   - %s", addr.String())
+			logger.Info("Address", "addr", addr.String())
 		}
 	}
 
@@ -77,7 +67,7 @@ func (c *Client) Start() error {
 	if len(c.relayAddrs) > 0 {
 		relayPool, err := c.connectToRelaysWithPool()
 		if err != nil {
-			c.logger.Sugar().Warnf("Failed to connect to relays: %v", err)
+			logger.Warn("Failed to connect to relays", "error", err)
 			// We continue anyway as relay connection is not critical
 		} else {
 			c.relayPool = relayPool
@@ -94,14 +84,13 @@ func (c *Client) Start() error {
 		go c.printStatusPeriodically()
 	}
 
-	c.logger.Sugar().Info("P2P client is now running")
+	logger.Info("P2P client is now running")
 	return nil
 }
 
 // RegisterStreamHandler registers a handler for a specific protocol
 func (c *Client) RegisterStreamHandler(protocolID protocol.ID, handler network.StreamHandler) {
 	c.streamHandlers[protocolID] = handler
-
 	// If host is already running, set the handler immediately
 	if c.host != nil {
 		c.host.SetStreamHandler(protocolID, handler)
@@ -119,24 +108,28 @@ func (c *Client) initHost() (host.Host, error) {
 		// Try to load existing keys
 		keyPath := filepath.Join(c.config.KeysDirectory, c.config.KeyFilename)
 		if _, err := os.Stat(keyPath); err == nil {
-			c.logger.Sugar().Infof("Loading existing key from %s", keyPath)
+			logger.Info("Loading existing key", "path", keyPath)
 			privKey, pubKey, err = dual.LoadKeyPair(keyPath)
 			if err != nil {
-				c.logger.Sugar().Warnf("Failed to load existing key: %v. Generating new key.", err)
+				logger.Warn("Failed to load existing key", "error", err, "action", "generating new key")
 				// Fall through to key generation
 			} else {
 				// Successfully loaded key
-				c.logger.Sugar().Info("Successfully loaded existing key")
+				logger.Info("Successfully loaded existing key")
 			}
 		} else {
-			c.logger.Sugar().Infof("No existing key found at %s", keyPath)
+			logger.Info("No existing key found", "path", keyPath)
 		}
 	}
 
 	// Generate new keys if not loaded or if forced
 	if privKey == nil || c.config.ForceNewKey {
-		c.logger.Sugar().Info("Generating new dual key pair")
-		privKey, pubKey, err = dual.GenerateDualKeyPairWithLogger(crypto.Ed25519, 0, c.logger)
+		logger.Info("Generating new dual key pair")
+
+		// Use zap adapter to pass to dual key generation
+		zapLogger := logger.L()
+
+		privKey, pubKey, err = dual.GenerateDualKeyPairWithLogger(crypto.Ed25519, 0, zapLogger)
 		if err != nil {
 			return nil, fmt.Errorf("failed to generate dual key pair: %v", err)
 		}
@@ -144,10 +137,10 @@ func (c *Client) initHost() (host.Host, error) {
 		// Save the new key if directory is specified
 		if c.config.KeysDirectory != "" {
 			keyPath := filepath.Join(c.config.KeysDirectory, c.config.KeyFilename)
-			c.logger.Sugar().Infof("Saving new key to %s", keyPath)
+			logger.Info("Saving new key", "path", keyPath)
 			err = dual.SaveKeyPair(privKey, keyPath)
 			if err != nil {
-				c.logger.Sugar().Warnf("Failed to save key: %v", err)
+				logger.Warn("Failed to save key", "error", err)
 				// Continue anyway since we have the key in memory
 			}
 		}
@@ -155,8 +148,9 @@ func (c *Client) initHost() (host.Host, error) {
 
 	c.pubkey = pubKey
 
-	// Create hybrid transport
-	hybridTransport := hcrypto.New(privKey, hcrypto.WithLogger(c.logger))
+	// Create hybrid transport with zap logger
+	zapLogger := logger.L()
+	hybridTransport := hcrypto.New(privKey, hcrypto.WithLogger(zapLogger))
 
 	// Create a listen address if a port was specified
 	var listenOpts []libp2p.Option
@@ -190,11 +184,13 @@ func (c *Client) initHost() (host.Host, error) {
 
 // connectToRelaysWithPool connects to relays using the admrlp2p.Pool
 func (c *Client) connectToRelaysWithPool() (RelayPool, error) {
-	c.logger.Sugar().Infof("Connecting to %d relays...", len(c.relayAddrs))
+	logger.Info("Connecting to relays", "count", len(c.relayAddrs))
 
-	// Create the relay pool with admrlp2p
+	// Create the relay pool with admrlp2p using zap logger
+	zapLogger := logger.L()
+
 	pool, err := admrlp2p.EnableRelays(c.ctx, c.host, c.relayAddrs, c.config.RelaysToMaintain,
-		admrlp2p.WithLogger(c.logger),
+		admrlp2p.WithLogger(zapLogger),
 		admrlp2p.WithWeights(c.config.LatencyWeight, c.config.StdDevWeight),
 		admrlp2p.WithRebalanceInterval(c.config.RebalanceInterval),
 		admrlp2p.WithAbsoluteSwapThreshold(c.config.SwapThreshold),
@@ -204,7 +200,7 @@ func (c *Client) connectToRelaysWithPool() (RelayPool, error) {
 		return nil, fmt.Errorf("failed to create relay pool: %v", err)
 	}
 
-	c.logger.Sugar().Infof("Connected to relay pool (maintaining %d connections)", c.config.RelaysToMaintain)
+	logger.Info("Connected to relay pool", "maintaining", c.config.RelaysToMaintain)
 	return pool, nil
 }
 
@@ -213,9 +209,11 @@ func (c *Client) printStatusPeriodically() {
 	ticker := time.NewTicker(c.config.StatusInterval)
 	defer ticker.Stop()
 
+	logger.Info("Started status printing routine")
 	for {
 		select {
 		case <-c.ctx.Done():
+			logger.Info("Status printing routine exiting: context done")
 			return
 		case <-ticker.C:
 			c.PrintStatus()
@@ -226,25 +224,26 @@ func (c *Client) printStatusPeriodically() {
 // PrintStatus outputs the current status of the device client
 func (c *Client) PrintStatus() {
 	if c.host == nil {
-		c.logger.Sugar().Warn("Host not initialized")
+		logger.Warn("Host not initialized")
 		return
 	}
 
-	c.logger.Sugar().Info("Connection status update:")
+	logger.Info("Connection status update")
 
 	// Print local addresses
 	addrs := c.host.Addrs()
 	if len(addrs) > 0 {
-		c.logger.Sugar().Info("Local addresses:")
+		logger.Info("Local addresses")
 		for _, addr := range addrs {
-			c.logger.Sugar().Infof("   - %s/p2p/%s", addr, c.host.ID())
+			addrStr := fmt.Sprintf("%s/p2p/%s", addr, c.host.ID())
+			logger.Info("Local address", "addr", addrStr)
 		}
 	}
 
 	// Print connected peers
 	peers := c.host.Network().Peers()
 	if len(peers) > 0 {
-		c.logger.Sugar().Infof("Connected to %d peers:", len(peers))
+		logger.Info("Connected peers", "count", len(peers))
 		for _, p := range peers {
 			// Get connection directions
 			var directions []string
@@ -273,11 +272,13 @@ func (c *Client) PrintStatus() {
 				role = "relay"
 			}
 
-			c.logger.Sugar().Infof("   - %s (%s) [%s]", p.ShortString(), role,
-				strings.Join(directions, ", "))
+			logger.Info("Connected peer",
+				"id", p.ShortString(),
+				"role", role,
+				"directions", strings.Join(directions, ", "))
 		}
 	} else {
-		c.logger.Sugar().Info("Not connected to any peers")
+		logger.Info("Not connected to any peers")
 	}
 }
 
@@ -295,7 +296,6 @@ func (c *Client) GetStatus() *Status {
 
 	// Get connected peers
 	peers := c.host.Network().Peers()
-
 	return &Status{
 		DeviceID:        c.host.ID(),
 		ListenAddrs:     addrs,
@@ -312,25 +312,47 @@ func (c *Client) GetHost() host.Host {
 
 // Stop gracefully shuts down the client
 func (c *Client) Stop() error {
-	c.logger.Sugar().Info("Stopping p2p client...")
+	logger.Info("Stopping p2p client...")
+
+	// First cancel context to signal all goroutines to exit
+	logger.Info("Cancelling client context")
+	c.cancelFunc()
 
 	// Stop relay pool if active
 	if c.relayPool != nil {
+		logger.Info("Stopping relay pool...")
 		c.relayPool.Stop()
+		logger.Info("Relay pool stopped")
 	}
 
 	// Close host if initialized
 	if c.host != nil {
-		if err := c.host.Close(); err != nil {
-			return fmt.Errorf("error closing host: %v", err)
+		logger.Info("Closing host...")
+		// Add a timeout to host.Close() in case it hangs
+		closeCtx, closeCancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer closeCancel()
+
+		hostCloseCh := make(chan error, 1)
+		go func() {
+			hostCloseCh <- c.host.Close()
+		}()
+
+		select {
+		case err := <-hostCloseCh:
+			if err != nil {
+				logger.Error("Error closing host", "error", err)
+				return fmt.Errorf("error closing host: %v", err)
+			}
+		case <-closeCtx.Done():
+			logger.Warn("Host close timed out after 5 seconds, continuing shutdown")
 		}
+
+		logger.Info("Host closed or timed out")
 	}
 
-	// Cancel context to stop all goroutines
-	c.cancelFunc()
+	logger.Info("P2P client stopped")
 	return nil
 }
-
 func (c *Client) GetPubKey() ([]byte, error) {
 	if c.pubkey == nil {
 		return nil, fmt.Errorf("public key not initialized - call Start() first")
@@ -346,12 +368,8 @@ func (c *Client) WaitForInterrupt() {
 
 	// Wait for interrupt signal
 	sig := <-signalChan
-	log.Printf("🛑 Received signal %v, shutting down...", sig)
+	logger.Info("Shutdown signal received", "signal", sig)
 
 	// Stop the client
 	c.Stop()
-}
-
-func (c *Client) GetLogger() *zap.Logger {
-	return c.logger
 }

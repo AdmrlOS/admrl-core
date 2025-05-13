@@ -1,12 +1,10 @@
 package routing
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"time"
 
@@ -17,33 +15,33 @@ import (
 	"github.com/libp2p/go-libp2p/core/protocol"
 	circuit "github.com/libp2p/go-libp2p/p2p/protocol/circuitv2/client"
 	ma "github.com/multiformats/go-multiaddr"
+	"github.com/qdynamicsco/admrl-core/logger" // Use our new logger package
 	"github.com/redis/go-redis/v9"
-	"go.uber.org/zap"
 )
 
 /*
 RedisRoutingProvider uses Redis as a backend for peer and relay routing information.
 It maintains several types of keys with different TTLs:
-
 Key Structure:
-- peer:<peerID>      -> PeerRelayInfo JSON (TTL: 5m)
-   Stores peer to relay mapping and connection details
-- relay:<relayID>    -> Set of connected peer IDs (TTL: 5m)
-   Tracks which peers are connected to each relay
-- addr:<relayID>     -> RelayInfo JSON (TTL: 30m)
-   Stores relay node information including addresses
-- health:<relayID>   -> Timestamp (TTL: 2m)
-   Tracks relay health status
+  - peer:<peerID>      -> PeerRelayInfo JSON (TTL: 5m)
+    Stores peer to relay mapping and connection details
+  - relay:<relayID>    -> Set of connected peer IDs (TTL: 5m)
+    Tracks which peers are connected to each relay
+  - addr:<relayID>     -> RelayInfo JSON (TTL: 30m)
+    Stores relay node information including addresses
+  - health:<relayID>   -> Timestamp (TTL: 2m)
+    Tracks relay health status
+  - backend:<peerID>   -> BackendInfo JSON (TTL: 5m)
+    Stores backend node information including addresses
 
 TTL and Cleanup:
 - Peer mappings expire after 5 minutes unless refreshed
 - Relay information expires after 30 minutes unless renewed
+- Backend nodes expire after 5 minutes unless refreshed
 - Health checks run every minute
 - Relays are considered dead after 2 minutes without updates
-
 Note: The provider: prefix is reserved for future content routing implementation.
 */
-
 const (
 	// Key prefixes for Redis
 	peerPrefix     = "peer:"     // peer:$peerID -> relay address
@@ -51,76 +49,17 @@ const (
 	providerPrefix = "provider:" // provider:$contentID -> peer IDs (future use)
 	addrPrefix     = "addr:"     // addr:$relayID -> relay listening addresses
 	healthPrefix   = "health:"   // health:$relayID -> last health check timestamp
+	backendPrefix  = "peer:"     // backend:$peerID -> backend node information
 
 	// TTL values
-	peerTTL  = 5 * time.Minute  // How long peer->relay mappings stay valid
-	relayTTL = 30 * time.Minute // How long relay addresses stay valid
+	peerTTL    = 5 * time.Minute  // How long peer->relay mappings stay valid
+	relayTTL   = 30 * time.Minute // How long relay addresses stay valid
+	backendTTL = 5 * time.Minute  // How long backend node info stays valid
 
 	// Health check intervals
 	healthCheckInterval = 1 * time.Minute // How often to check relay health
 	maxHealthAge        = 2 * time.Minute // Maximum age of health check before considering relay dead
 )
-
-// Logger interface defines the logging methods needed by RedisRoutingProvider
-type Logger interface {
-	Debug(msg string, keysAndValues ...interface{})
-	Info(msg string, keysAndValues ...interface{})
-	Warn(msg string, keysAndValues ...interface{})
-	Error(msg string, keysAndValues ...interface{})
-	With(keysAndValues ...interface{}) *zap.SugaredLogger
-}
-
-// standardLogger implements a subset of the Logger interface using the standard log package
-type standardLogger struct{}
-
-func (l *standardLogger) formatLogArgs(msg string, keysAndValues ...interface{}) string {
-	if len(keysAndValues) == 0 {
-		return msg
-	}
-
-	var builder bytes.Buffer
-	builder.WriteString(msg)
-
-	for i := 0; i < len(keysAndValues); i += 2 {
-		if i+1 < len(keysAndValues) {
-			builder.WriteString(fmt.Sprintf(" %v=%v", keysAndValues[i], keysAndValues[i+1]))
-		} else {
-			builder.WriteString(fmt.Sprintf(" %v=<missing value>", keysAndValues[i]))
-		}
-	}
-
-	return builder.String()
-}
-
-func (l *standardLogger) Debug(msg string, keysAndValues ...interface{}) {
-	args := l.formatLogArgs(msg, keysAndValues...)
-	log.Printf("DEBUG: %s", args)
-}
-
-func (l *standardLogger) Info(msg string, keysAndValues ...interface{}) {
-	args := l.formatLogArgs(msg, keysAndValues...)
-	log.Printf("INFO: %s", args)
-}
-
-func (l *standardLogger) Warn(msg string, keysAndValues ...interface{}) {
-	args := l.formatLogArgs(msg, keysAndValues...)
-	log.Printf("WARN: %s", args)
-}
-
-func (l *standardLogger) Error(msg string, keysAndValues ...interface{}) {
-	args := l.formatLogArgs(msg, keysAndValues...)
-	log.Printf("ERROR: %s", args)
-}
-
-// With returns a new logger with the given context - this is a stub implementation
-// that just returns the same standardLogger since standard log doesn't support contexts
-func (l *standardLogger) With(keysAndValues ...interface{}) *zap.SugaredLogger {
-	// We can't actually return a zap logger here, but this will only be used if
-	// someone calls this method directly instead of passing in a proper zap logger.
-	// In practice, this shouldn't be called when using the standard logger.
-	log.Printf("WARNING: standardLogger.With() called but not supported with standard logger")
-	return nil
-}
 
 // RelayInfo stores information about a relay node
 type RelayInfo struct {
@@ -129,10 +68,16 @@ type RelayInfo struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// BackendInfo stores information about a backend node
+type BackendInfo struct {
+	PeerID    peer.ID   `json:"peer_id"`
+	Addresses []string  `json:"addresses"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
 // RedisRoutingProvider implements custom routing using Redis as a backend
 type RedisRoutingProvider struct {
 	client *redis.Client
-	logger Logger
 	ctx    context.Context
 	cancel context.CancelFunc
 	helper *redisHelper
@@ -143,36 +88,28 @@ const (
 )
 
 // NewRedisRoutingProvider creates a new routing provider using an external Redis client
-func NewRedisRoutingProvider(client *redis.Client, logger Logger) (*RedisRoutingProvider, error) {
+func NewRedisRoutingProvider(client *redis.Client) (*RedisRoutingProvider, error) {
 	if client == nil {
 		return nil, fmt.Errorf("Redis client is required")
-	}
-
-	// Use standard logger if none provided
-	if logger == nil {
-		logger = &standardLogger{}
 	}
 
 	// Verify connection and basic operations
 	ctx, cancel := context.WithTimeout(context.Background(), defaultConnectTimeout)
 	defer cancel()
+
 	if err := client.Ping(ctx).Err(); err != nil {
 		return nil, fmt.Errorf("failed to connect to Redis: %w", err)
 	}
-
 	logger.Info("Successfully connected to Redis")
 
 	// Create provider with background context
 	bgCtx, bgCancel := context.WithCancel(context.Background())
-
 	helper := &redisHelper{
 		client: client,
-		logger: logger,
 	}
 
 	provider := &RedisRoutingProvider{
 		client: client,
-		logger: logger,
 		ctx:    bgCtx,
 		cancel: bgCancel,
 		helper: helper,
@@ -191,6 +128,189 @@ type PeerRelayInfo struct {
 	RelayID   peer.ID   `json:"relay_id"`
 	Addresses []string  `json:"addresses"`
 	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// RegisterBackendNode registers a backend node in Redis
+func (r *RedisRoutingProvider) RegisterBackendNode(ctx context.Context, backendInfo BackendInfo) error {
+	ctx, cancel := ensureContextTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	if backendInfo.PeerID == "" {
+		return fmt.Errorf("backend peer ID is required")
+	}
+
+	if len(backendInfo.Addresses) == 0 {
+		return fmt.Errorf("at least one address is required for a backend node")
+	}
+
+	// Update timestamp
+	backendInfo.UpdatedAt = time.Now()
+
+	data, err := json.Marshal(backendInfo)
+	if err != nil {
+		return fmt.Errorf("failed to marshal backend info: %w", err)
+	}
+
+	// Store backend info with TTL
+	backendKey := backendPrefix + backendInfo.PeerID.String()
+	if err = r.client.Set(ctx, backendKey, string(data), backendTTL).Err(); err != nil {
+		return fmt.Errorf("failed to register backend node %s: %w",
+			backendInfo.PeerID.String(), err)
+	}
+
+	logger.Info("Successfully registered backend node",
+		"peerID", backendInfo.PeerID.String(),
+		"addressCount", len(backendInfo.Addresses),
+		"ttl", backendTTL)
+
+	return nil
+}
+
+// UpdateBackendNode refreshes the TTL and last-updated timestamp for a backend node
+func (r *RedisRoutingProvider) UpdateBackendNode(ctx context.Context, peerID peer.ID) error {
+	ctx, cancel := ensureContextTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	if peerID == "" {
+		return fmt.Errorf("backend peer ID is required")
+	}
+
+	backendKey := backendPrefix + peerID.String()
+
+	// Get the current backend info
+	data, err := r.client.Get(ctx, backendKey).Result()
+	switch {
+	case err == redis.Nil:
+		return fmt.Errorf("backend node %s not found", peerID)
+	case err != nil:
+		return fmt.Errorf("failed to get backend node %s from Redis: %w", peerID, err)
+	}
+
+	var backendInfo BackendInfo
+	if err := json.Unmarshal([]byte(data), &backendInfo); err != nil {
+		return fmt.Errorf("failed to parse backend info for %s: %w", peerID, err)
+	}
+
+	// Update timestamp
+	backendInfo.UpdatedAt = time.Now()
+
+	// Marshal updated info
+	updatedData, err := json.Marshal(backendInfo)
+	if err != nil {
+		return fmt.Errorf("failed to marshal updated backend info: %w", err)
+	}
+
+	// Store updated info with TTL
+	if err = r.client.Set(ctx, backendKey, string(updatedData), backendTTL).Err(); err != nil {
+		return fmt.Errorf("failed to update backend node %s: %w", peerID, err)
+	}
+
+	logger.Debug("Successfully refreshed backend node",
+		"peerID", peerID.String(),
+		"ttl", backendTTL)
+
+	return nil
+}
+
+// GetBackendNode retrieves information about a backend node
+func (r *RedisRoutingProvider) GetBackendNode(ctx context.Context, peerID peer.ID) (*BackendInfo, error) {
+	ctx, cancel := ensureContextTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	if peerID == "" {
+		return nil, fmt.Errorf("backend peer ID is required")
+	}
+
+	backendKey := backendPrefix + peerID.String()
+	data, err := r.client.Get(ctx, backendKey).Result()
+	switch {
+	case err == redis.Nil:
+		return nil, fmt.Errorf("backend node %s not found", peerID)
+	case err != nil:
+		return nil, fmt.Errorf("failed to get backend node %s from Redis: %w", peerID, err)
+	}
+
+	var info BackendInfo
+	if err := json.Unmarshal([]byte(data), &info); err != nil {
+		return nil, fmt.Errorf("failed to parse backend info for %s: %w", peerID, err)
+	}
+
+	return &info, nil
+}
+
+// GetAllBackendNodes retrieves all registered backend nodes
+func (r *RedisRoutingProvider) GetAllBackendNodes(ctx context.Context) (map[peer.ID]*BackendInfo, error) {
+	ctx, cancel := ensureContextTimeout(ctx, 30*time.Second)
+	defer cancel()
+
+	// Scan for all backend keys
+	pattern := backendPrefix + "*"
+	backendKeys := []string{}
+	var cursor uint64
+	for {
+		keys, nextCursor, err := r.client.Scan(ctx, cursor, pattern, 100).Result()
+		if err != nil {
+			return nil, fmt.Errorf("failed to scan backend keys: %w", err)
+		}
+		backendKeys = append(backendKeys, keys...)
+		if nextCursor == 0 {
+			break
+		}
+		cursor = nextCursor
+	}
+
+	if len(backendKeys) == 0 {
+		return map[peer.ID]*BackendInfo{}, nil
+	}
+
+	// Get backend info for each key
+	result := make(map[peer.ID]*BackendInfo, len(backendKeys))
+	for _, key := range backendKeys {
+		idStr := strings.TrimPrefix(key, backendPrefix)
+		id, err := peer.Decode(idStr)
+		if err != nil {
+			logger.Warn("Skipping invalid backend peer ID", "peerID", idStr, "error", err)
+			continue
+		}
+
+		info, err := r.GetBackendNode(ctx, id)
+		if err != nil {
+			logger.Warn("Failed to get backend node info", "peerID", id.String(), "error", err)
+			continue
+		}
+
+		result[id] = info
+	}
+
+	logger.Info("Retrieved backend nodes",
+		"requested", len(backendKeys),
+		"successful", len(result))
+
+	return result, nil
+}
+
+// RemoveBackendNode removes a backend node from Redis
+func (r *RedisRoutingProvider) RemoveBackendNode(ctx context.Context, peerID peer.ID) error {
+	ctx, cancel := ensureContextTimeout(ctx, 5*time.Second)
+	defer cancel()
+
+	if peerID == "" {
+		return fmt.Errorf("backend peer ID is required")
+	}
+
+	backendKey := backendPrefix + peerID.String()
+	deleted, err := r.client.Del(ctx, backendKey).Result()
+	if err != nil {
+		return fmt.Errorf("failed to remove backend node %s: %w", peerID, err)
+	}
+
+	if deleted == 0 {
+		logger.Warn("Backend node not found during removal", "peerID", peerID.String())
+	} else {
+		logger.Info("Successfully removed backend node", "peerID", peerID.String())
+	}
+
+	return nil
 }
 
 // RegisterPeer registers a peer with its connected relay
@@ -228,7 +348,7 @@ func (r *RedisRoutingProvider) RegisterPeer(ctx context.Context, peerInfo PeerRe
 			peerInfo.PeerID, peerInfo.RelayID, err)
 	}
 
-	r.logger.Info("Successfully registered peer with relay",
+	logger.Info("Successfully registered peer with relay",
 		"peerID", peerInfo.PeerID.String(),
 		"relayID", peerInfo.RelayID.String(),
 		"ttl", peerTTL)
@@ -279,7 +399,7 @@ func (r *RedisRoutingProvider) FindRelayPeers(ctx context.Context, relayID peer.
 	peerIDs, err := r.client.SMembers(ctx, relayKey).Result()
 	switch {
 	case err == redis.Nil:
-		r.logger.Info("No peers found for relay", "relayID", relayID)
+		logger.Info("No peers found for relay", "relayID", relayID)
 		return []peer.ID{}, nil
 	case err != nil:
 		return nil, fmt.Errorf("failed to get peers for relay %s: %w", relayID, err)
@@ -287,11 +407,10 @@ func (r *RedisRoutingProvider) FindRelayPeers(ctx context.Context, relayID peer.
 
 	peers := make([]peer.ID, 0, len(peerIDs))
 	invalidPeers := 0
-
 	for _, idStr := range peerIDs {
 		id, err := peer.Decode(idStr)
 		if err != nil {
-			r.logger.Warn("Skipping invalid peer ID",
+			logger.Warn("Skipping invalid peer ID",
 				"peerID", idStr,
 				"relayID", relayID,
 				"error", err)
@@ -302,12 +421,12 @@ func (r *RedisRoutingProvider) FindRelayPeers(ctx context.Context, relayID peer.
 	}
 
 	if invalidPeers > 0 {
-		r.logger.Info("Found peers for relay with some invalid entries",
+		logger.Info("Found peers for relay with some invalid entries",
 			"validCount", len(peers),
 			"invalidCount", invalidPeers,
 			"relayID", relayID)
 	} else {
-		r.logger.Info("Found peers for relay", "count", len(peers), "relayID", relayID)
+		logger.Info("Found peers for relay", "count", len(peers), "relayID", relayID)
 	}
 
 	return peers, nil
@@ -318,7 +437,6 @@ func (r *RedisRoutingProvider) Provide(ctx context.Context, c cid.Cid, announce 
 	if !announce {
 		return nil
 	}
-
 	return nil // For now, we don't implement content routing
 }
 
@@ -342,10 +460,10 @@ func (r *RedisRoutingProvider) findValidAddress(addresses []string, relayID peer
 
 	for _, addr := range addresses {
 		if addrInfo, err := peer.AddrInfoFromString(addr); err == nil {
-			r.logger.Debug("Using valid relay address", "address", addr)
+			logger.Debug("Using valid relay address", "address", addr)
 			return addrInfo, nil
 		} else {
-			r.logger.Warn("Invalid address", "context", errContext, "error", err)
+			logger.Warn("Invalid address", "context", errContext, "error", err)
 		}
 	}
 
@@ -361,10 +479,21 @@ func (r *RedisRoutingProvider) FindPeer(ctx context.Context, p peer.ID) (peer.Ad
 		defer cancel()
 	}
 
-	// First check if this is a relay ID by looking in the addr prefix
+	// First check if this is a backend node
+	backendInfo, err := r.GetBackendNode(ctx, p)
+	if err == nil {
+		logger.Debug("Found backend node directly", "backendID", p.String())
+		addrInfo, err := r.findValidAddress(backendInfo.Addresses, p, "")
+		if err != nil {
+			return peer.AddrInfo{}, err
+		}
+		return *addrInfo, nil
+	}
+
+	// Next check if this is a relay ID by looking in the addr prefix
 	relayInfo, err := r.GetRelayInfo(ctx, p)
 	if err == nil {
-		r.logger.Debug("Found relay info directly", "relayID", p.String())
+		logger.Debug("Found relay info directly", "relayID", p.String())
 		addrInfo, err := r.findValidAddress(relayInfo.Addresses, p, "")
 		if err != nil {
 			return peer.AddrInfo{}, err
@@ -372,15 +501,15 @@ func (r *RedisRoutingProvider) FindPeer(ctx context.Context, p peer.ID) (peer.Ad
 		return *addrInfo, nil
 	}
 
-	// Not a relay, look up peer's relay
-	r.logger.Debug("Looking up relay for peer", "peerID", p.String())
+	// Not a backend or relay, look up peer's relay
+	logger.Debug("Looking up relay for peer", "peerID", p.String())
 	peerInfo, err := r.FindPeerRelay(ctx, p)
 	if err != nil {
 		return peer.AddrInfo{}, fmt.Errorf("failed to find relay for peer %s: %w", p.String(), err)
 	}
 
 	// Log successful peer lookup and relay ID
-	r.logger.Debug("Found relay for peer", "relayID", peerInfo.RelayID.String(), "peerID", p.String())
+	logger.Debug("Found relay for peer", "relayID", peerInfo.RelayID.String(), "peerID", p.String())
 
 	// Then get the relay's addresses
 	relayInfo, err = r.GetRelayInfo(ctx, peerInfo.RelayID)
@@ -389,7 +518,7 @@ func (r *RedisRoutingProvider) FindPeer(ctx context.Context, p peer.ID) (peer.Ad
 			peerInfo.RelayID.String(), p.String(), err)
 	}
 
-	r.logger.Debug("Found addresses for relay",
+	logger.Debug("Found addresses for relay",
 		"count", len(relayInfo.Addresses),
 		"relayID", peerInfo.RelayID.String())
 
@@ -429,7 +558,7 @@ func (r *RedisRoutingProvider) RegisterRelay(ctx context.Context, info RelayInfo
 		return fmt.Errorf("failed to store relay %s: %w", info.ID.String(), err)
 	}
 
-	r.logger.Info("Successfully registered relay",
+	logger.Info("Successfully registered relay",
 		"relayID", info.ID.String(),
 		"addressCount", len(info.Addresses),
 		"ttl", relayTTL)
@@ -475,11 +604,11 @@ func (r *RedisRoutingProvider) healthCheckLoop() {
 	for {
 		select {
 		case <-r.ctx.Done():
-			r.logger.Info("Stopping health check loop")
+			logger.Info("Stopping health check loop")
 			return
 		case <-ticker.C:
 			if err := r.checkAndCleanupRelays(r.ctx); err != nil {
-				r.logger.Error("Error during relay health check", "error", err)
+				logger.Error("Error during relay health check", "error", err)
 			}
 		}
 	}
@@ -487,7 +616,7 @@ func (r *RedisRoutingProvider) healthCheckLoop() {
 
 // cleanupDeadRelay removes a dead relay and its associated peer mappings
 func (r *RedisRoutingProvider) cleanupDeadRelay(ctx context.Context, pipe redis.Pipeliner, relayID string, age time.Duration) error {
-	r.logger.Info("Cleaning up dead relay", "relayID", relayID, "age", age)
+	logger.Info("Cleaning up dead relay", "relayID", relayID, "age", age)
 
 	// Get connected peers
 	peerKey := relayPrefix + relayID
@@ -505,7 +634,7 @@ func (r *RedisRoutingProvider) cleanupDeadRelay(ctx context.Context, pipe redis.
 		pipe.Del(ctx, peerPrefix+peerID)
 	}
 
-	r.logger.Debug("Queued relay cleanup operations",
+	logger.Debug("Queued relay cleanup operations",
 		"relayID", relayID,
 		"affectedPeers", len(peerIDs))
 
@@ -533,7 +662,7 @@ func (r *RedisRoutingProvider) checkAndCleanupRelays(ctx context.Context) error 
 	}
 
 	if len(relayKeys) == 0 {
-		r.logger.Debug("No relays to check during health check")
+		logger.Debug("No relays to check during health check")
 		return nil // No relays to check
 	}
 
@@ -543,7 +672,7 @@ func (r *RedisRoutingProvider) checkAndCleanupRelays(ctx context.Context) error 
 		relayIDs[i] = strings.TrimPrefix(key, addrPrefix)
 	}
 
-	r.logger.Debug("Checking relay health", "count", len(relayIDs))
+	logger.Debug("Checking relay health", "count", len(relayIDs))
 	relayInfos, err := r.helper.batchGetRelayInfo(ctx, relayIDs)
 	if err != nil {
 		return fmt.Errorf("failed to get relay info: %w", err)
@@ -566,15 +695,14 @@ func (r *RedisRoutingProvider) checkAndCleanupRelays(ctx context.Context) error 
 	}
 
 	if deadRelayCount > 0 {
-		r.logger.Info("Found dead relays during health check",
+		logger.Info("Found dead relays during health check",
 			"deadCount", deadRelayCount,
 			"totalCount", len(relayInfos))
-
 		if _, err := pipe.Exec(ctx); err != nil {
 			cleanupErrors = append(cleanupErrors, fmt.Errorf("execute cleanup pipeline: %w", err))
 		}
 	} else {
-		r.logger.Debug("All relays are healthy", "count", len(relayInfos))
+		logger.Debug("All relays are healthy", "count", len(relayInfos))
 	}
 
 	return errors.Join(cleanupErrors...)
@@ -584,7 +712,24 @@ func (r *RedisRoutingProvider) ConnectPeers(ctx context.Context, localHost host.
 	ctx, cancel := ensureContextTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	// First find the target's relay
+	// First check if target is a backend node
+	_, err := r.GetBackendNode(ctx, targetID)
+	if err == nil {
+		// Target is a backend node, get its direct address
+		addrInfo, err := r.FindPeer(ctx, targetID)
+		if err != nil {
+			return fmt.Errorf("failed to get backend node address info: %w", err)
+		}
+
+		logger.Info("Target is a backend node, connecting directly", "targetID", targetID.String())
+		if err := localHost.Connect(ctx, addrInfo); err != nil {
+			return fmt.Errorf("failed to connect to backend node: %w", err)
+		}
+		logger.Info("Successfully connected to backend node", "targetID", targetID.String())
+		return nil
+	}
+
+	// Standard relay-based connection for regular peers
 	targetRelayInfo, err := r.FindPeerRelay(ctx, targetID)
 	if err != nil {
 		return fmt.Errorf("failed to find target's relay: %w", err)
@@ -596,27 +741,24 @@ func (r *RedisRoutingProvider) ConnectPeers(ctx context.Context, localHost host.
 		return fmt.Errorf("failed to get target's relay info: %w", err)
 	}
 
-	r.logger.Info("Found target on relay",
+	logger.Info("Found target on relay",
 		"targetID", targetID.String(),
 		"relayID", targetRelayInfo.RelayID.String())
 
 	// Connect to the target's relay if not already connected
 	if localHost.Network().Connectedness(targetRelayInfo.RelayID) != network.Connected {
-		r.logger.Debug("Connecting to target's relay", "relayID", targetRelayInfo.RelayID.String())
-
+		logger.Debug("Connecting to target's relay", "relayID", targetRelayInfo.RelayID.String())
 		// Connect to the target's relay
 		if err := localHost.Connect(ctx, targetRelayAddrInfo); err != nil {
 			return fmt.Errorf("failed to connect to target's relay: %w", err)
 		}
-
 		// Reserve a slot with the target's relay
 		if _, err := circuit.Reserve(ctx, localHost, targetRelayAddrInfo); err != nil {
 			return fmt.Errorf("failed to reserve slot with target's relay: %w", err)
 		}
-
-		r.logger.Info("Successfully connected to relay", "relayID", targetRelayInfo.RelayID.String())
+		logger.Info("Successfully connected to relay", "relayID", targetRelayInfo.RelayID.String())
 	} else {
-		r.logger.Debug("Already connected to target's relay", "relayID", targetRelayInfo.RelayID.String())
+		logger.Debug("Already connected to target's relay", "relayID", targetRelayInfo.RelayID.String())
 	}
 
 	// Create relay address using the target's relay
@@ -631,7 +773,7 @@ func (r *RedisRoutingProvider) ConnectPeers(ctx context.Context, localHost host.
 		Addrs: []ma.Multiaddr{relayAddr},
 	}
 
-	r.logger.Debug("Attempting to connect to target via relay",
+	logger.Debug("Attempting to connect to target via relay",
 		"targetID", targetID.String(),
 		"relayID", targetRelayInfo.RelayID.String())
 
@@ -639,7 +781,7 @@ func (r *RedisRoutingProvider) ConnectPeers(ctx context.Context, localHost host.
 		return fmt.Errorf("failed to connect to target via relay: %w", err)
 	}
 
-	r.logger.Info("Successfully connected to target via relay", "targetID", targetID.String())
+	logger.Info("Successfully connected to target via relay", "targetID", targetID.String())
 	return nil
 }
 
@@ -657,12 +799,12 @@ func (r *RedisRoutingProvider) CreateStream(ctx context.Context, localHost host.
 // ensureConnected ensures there is a connection to the target peer
 func (r *RedisRoutingProvider) ensureConnected(ctx context.Context, localHost host.Host, targetID peer.ID) error {
 	if localHost.Network().Connectedness(targetID) != network.Connected {
-		r.logger.Debug("Not connected to target, establishing connection", "targetID", targetID.String())
+		logger.Debug("Not connected to target, establishing connection", "targetID", targetID.String())
 		if err := r.ConnectPeers(ctx, localHost, targetID); err != nil {
 			return fmt.Errorf("failed to connect to peer %s: %w", targetID.String(), err)
 		}
 	} else {
-		r.logger.Debug("Already connected to target", "targetID", targetID.String())
+		logger.Debug("Already connected to target", "targetID", targetID.String())
 	}
 	return nil
 }
@@ -715,7 +857,7 @@ func (r *RedisRoutingProvider) createStreamWithRetry(
 		}
 
 		backoff := backoffFunc(retries)
-		r.logger.Warn("Failed to create stream, will retry",
+		logger.Warn("Failed to create stream, will retry",
 			"targetID", targetID.String(),
 			"protocol", protocol,
 			"attempt", retries+1,
@@ -744,7 +886,6 @@ func (r *RedisRoutingProvider) RefreshPeerTTL(ctx context.Context, peerID peer.I
 	}
 
 	peerKey := peerPrefix + peerID.String()
-
 	// First get the peer info
 	data, err := r.client.Get(ctx, peerKey).Result()
 	switch {
@@ -773,7 +914,6 @@ func (r *RedisRoutingProvider) RefreshPeerTTL(ctx context.Context, peerID peer.I
 	}
 
 	pipe := r.client.Pipeline()
-
 	// Store updated peer info with TTL
 	pipe.Set(ctx, peerKey, string(updatedData), peerTTL)
 
@@ -786,7 +926,7 @@ func (r *RedisRoutingProvider) RefreshPeerTTL(ctx context.Context, peerID peer.I
 		return fmt.Errorf("failed to refresh TTLs for peer %s: %w", peerID, err)
 	}
 
-	r.logger.Debug("Successfully refreshed TTLs for peer and its relay mapping", "peerID", peerID.String())
+	logger.Debug("Successfully refreshed TTLs for peer and its relay mapping", "peerID", peerID.String())
 	return nil
 }
 
@@ -800,21 +940,19 @@ func (r *RedisRoutingProvider) RemovePeer(ctx context.Context, peerID peer.ID) e
 	}
 
 	peerKey := peerPrefix + peerID.String()
-
 	// Get the peer info to find its relay
 	data, err := r.client.Get(ctx, peerKey).Result()
 	if err == redis.Nil {
-		r.logger.Warn("Peer not found in Redis during removal", "peerID", peerID.String())
+		logger.Warn("Peer not found in Redis during removal", "peerID", peerID.String())
 		return r.client.Del(ctx, peerKey).Err()
 	}
-
 	if err != nil {
 		return fmt.Errorf("failed to get peer %s info: %w", peerID, err)
 	}
 
 	var info PeerRelayInfo
 	if err := json.Unmarshal([]byte(data), &info); err != nil {
-		r.logger.Warn("Failed to parse peer info during removal, will clean up key only",
+		logger.Warn("Failed to parse peer info during removal, will clean up key only",
 			"peerID", peerID.String(),
 			"error", err)
 		return r.client.Del(ctx, peerKey).Err()
@@ -823,7 +961,6 @@ func (r *RedisRoutingProvider) RemovePeer(ctx context.Context, peerID peer.ID) e
 	// Use pipeline to remove peer key and relay mapping atomically
 	pipe := r.client.Pipeline()
 	pipe.Del(ctx, peerKey)
-
 	if info.RelayID != "" {
 		relayKey := relayPrefix + info.RelayID.String()
 		pipe.SRem(ctx, relayKey, peerID.String())
@@ -833,14 +970,15 @@ func (r *RedisRoutingProvider) RemovePeer(ctx context.Context, peerID peer.ID) e
 		return fmt.Errorf("failed to remove peer %s: %w", peerID, err)
 	}
 
-	r.logger.Info("Successfully removed peer", "peerID", peerID.String(), "relayID", info.RelayID.String())
+	logger.Info("Successfully removed peer", "peerID", peerID.String(), "relayID", info.RelayID.String())
 	return nil
 }
 
 // Close closes the Redis connection and stops background tasks
 func (r *RedisRoutingProvider) Close() error {
-	r.logger.Info("Closing Redis routing provider")
+	logger.Info("Closing Redis routing provider")
 	r.cancel() // Stop background tasks
+
 	// We don't close the client here since it was provided externally
 	return nil
 }
@@ -901,15 +1039,12 @@ func (r *RedisRoutingProvider) GetAllRelaysHealth(ctx context.Context) (map[peer
 	pattern := addrPrefix + "*"
 	relayKeys := []string{}
 	var cursor uint64
-
 	for {
 		keys, nextCursor, err := r.client.Scan(ctx, cursor, pattern, 100).Result()
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan relay keys: %w", err)
 		}
-
 		relayKeys = append(relayKeys, keys...)
-
 		if nextCursor == 0 {
 			break
 		}
@@ -926,29 +1061,27 @@ func (r *RedisRoutingProvider) GetAllRelaysHealth(ctx context.Context) (map[peer
 		relayIDs[i] = strings.TrimPrefix(key, addrPrefix)
 	}
 
-	r.logger.Debug("Getting health for relays", "count", len(relayIDs))
+	logger.Debug("Getting health for relays", "count", len(relayIDs))
 
 	// Get health status for each relay
 	healthStatuses := make(map[peer.ID]*RelayHealthStatus)
-
 	for _, idStr := range relayIDs {
 		id, err := peer.Decode(idStr)
 		if err != nil {
-			r.logger.Warn("Skipping invalid relay ID", "relayID", idStr, "error", err)
+			logger.Warn("Skipping invalid relay ID", "relayID", idStr, "error", err)
 			continue
 		}
 
 		// Get health for this specific relay
 		status, err := r.GetRelayHealth(ctx, id)
 		if err != nil {
-			r.logger.Warn("Failed to get health for relay", "relayID", id.String(), "error", err)
+			logger.Warn("Failed to get health for relay", "relayID", id.String(), "error", err)
 			continue
 		}
-
 		healthStatuses[id] = status
 	}
 
-	r.logger.Info("Retrieved health status for relays",
+	logger.Info("Retrieved health status for relays",
 		"requested", len(relayIDs),
 		"successful", len(healthStatuses))
 

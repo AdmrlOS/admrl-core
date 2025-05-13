@@ -2,8 +2,6 @@ package client
 
 import (
 	"time"
-
-	"go.uber.org/zap"
 )
 
 // Option is a function that configures a Client
@@ -27,13 +25,6 @@ func WithListenPort(port int) Option {
 func WithProtocolIDs(protocolIDs []string) Option {
 	return func(c *Config) {
 		c.ProtocolIDs = protocolIDs
-	}
-}
-
-// WithLogger sets the zap logger
-func WithLogger(logger *zap.Logger) Option {
-	return func(c *Config) {
-		c.Logger = logger
 	}
 }
 

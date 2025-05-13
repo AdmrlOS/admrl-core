@@ -10,7 +10,6 @@ import (
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/libp2p/go-libp2p/core/protocol"
 	"github.com/qdynamicsco/admrl-core/libp2p/dual"
-	"go.uber.org/zap"
 )
 
 // DefaultProtocolID is the default protocol ID
@@ -24,7 +23,6 @@ type Client struct {
 	host           host.Host
 	ctx            context.Context
 	cancelFunc     context.CancelFunc
-	logger         *zap.Logger
 	relayAddrs     []string
 	relayPool      RelayPool
 	config         *Config
