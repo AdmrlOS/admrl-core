@@ -83,3 +83,19 @@ func WithForceNewKey(forceNew bool) Option {
 		c.ForceNewKey = forceNew
 	}
 }
+
+// WithBackendNode configures the client as a backend node with a specific region
+func WithBackendNode(region string, strictRegion bool) Option {
+	return func(c *Config) {
+		c.IsBackendNode = true
+		c.Region = region
+		c.StrictRegion = strictRegion
+	}
+}
+
+// WithRegion sets just the region without changing node type
+func WithRegion(region string) Option {
+	return func(c *Config) {
+		c.Region = region
+	}
+}

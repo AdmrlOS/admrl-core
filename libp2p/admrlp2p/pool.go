@@ -3,6 +3,7 @@ package admrlp2p
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sort"
 	"sync"
 	"time"
@@ -18,21 +19,29 @@ const (
 	DefaultRebalanceInterval = 30 * time.Second
 )
 
-// Option customizes the Pool.
-type Option func(*Pool)
+// Result of the relay selection process
+type RelaySelectionResult struct {
+	ActiveRelays []*RelayManager
+	Error        error
+}
 
-func WithWeights(latency, stddev float64) Option {
+// PoolOption customizes the Pool.
+type PoolOption func(*Pool)
+
+func WithWeights(latency, stddev float64) PoolOption {
 	return func(p *Pool) {
 		p.latencyWeight = latency
 		p.stddevWeight = stddev
 	}
 }
-func WithRebalanceInterval(d time.Duration) Option {
+
+func WithRebalanceInterval(d time.Duration) PoolOption {
 	return func(p *Pool) {
 		p.rebalanceInterval = d
 	}
 }
-func WithAbsoluteSwapThreshold(d time.Duration) Option {
+
+func WithAbsoluteSwapThreshold(d time.Duration) PoolOption {
 	return func(p *Pool) {
 		p.absoluteSwapThreshold = d
 	}
@@ -40,16 +49,30 @@ func WithAbsoluteSwapThreshold(d time.Duration) Option {
 
 // If all active relays remain in the top (keep + margin) positions,
 // we consider them "good enough" and skip swapping in minor gains.
-func WithPositionMargin(m int) Option {
+func WithPositionMargin(m int) PoolOption {
 	return func(p *Pool) {
 		p.positionMargin = m
 	}
 }
-func WithLogger(l *zap.Logger) Option {
+
+func WithPoolLogger(l *zap.Logger) PoolOption {
 	return func(p *Pool) {
 		if l != nil {
 			p.logger = l.Named("admrlp2p")
 		}
+	}
+}
+
+func WithDesiredRegion(region string) PoolOption {
+	return func(p *Pool) {
+		p.desiredRegion = region
+	}
+}
+
+// WithPoolNodeType sets the type of node for the entire pool
+func WithPoolNodeType(nodeType NodeType) PoolOption {
+	return func(p *Pool) {
+		p.nodeType = nodeType
 	}
 }
 
@@ -64,6 +87,8 @@ type Pool struct {
 	absoluteSwapThreshold time.Duration
 	positionMargin        int
 	logger                *zap.Logger
+	desiredRegion         string   // Region for selecting relays
+	nodeType              NodeType // Type of node (client or backend)
 
 	mu       sync.RWMutex
 	active   []*RelayManager
@@ -78,11 +103,12 @@ func EnableRelays(
 	h host.Host,
 	relayAddrs []string,
 	keep int,
-	opts ...Option,
+	opts ...PoolOption,
 ) (*Pool, error) {
 	if keep <= 0 {
 		return nil, errors.New("keep must be >0")
 	}
+
 	p := &Pool{
 		host:                  h,
 		keep:                  keep,
@@ -91,39 +117,164 @@ func EnableRelays(
 		rebalanceInterval:     DefaultRebalanceInterval,
 		absoluteSwapThreshold: 20 * time.Millisecond, // zero = swap on any improvement
 		positionMargin:        3,                     // zero = active must stay in top‐keep
+		nodeType:              ClientNode,            // Default to client node type
 		logger:                zap.NewNop(),
 		done:                  make(chan struct{}),
 	}
+
 	for _, opt := range opts {
 		opt(p)
 	}
+
 	p.logger.Info("EnableRelays starting",
 		zap.Int("keep", keep),
 		zap.Int("candidates", len(relayAddrs)),
+		zap.String("nodeType", nodeTypeString(p.nodeType)),
 	)
+
+	if p.desiredRegion != "" {
+		p.logger.Info("Using region-based relay selection", zap.String("region", p.desiredRegion))
+	}
 
 	// build RelayManagers
 	for _, addr := range relayAddrs {
-		rm, err := NewRelayManager(h, addr, p.logger)
+		rm, err := NewRelayManager(h, addr,
+			WithNodeType(p.nodeType),
+			WithRegion(p.desiredRegion),
+			WithLogger(p.logger),
+		)
 		if err != nil {
 			return nil, err
 		}
 		p.managers = append(p.managers, rm)
 	}
 
-	// initial rebalance: connect+measure all, pick top‑keep, start/stop
-	if err := p.rebalanceOnce(ctx); err != nil {
-		return nil, err
+	// For backend nodes with a desired region, filter for relays in that region
+	if p.nodeType == BackendNode && p.desiredRegion != "" {
+		result := p.selectRegionalRelays(ctx, p.desiredRegion, keep)
+		if result.Error != nil {
+			return nil, result.Error
+		}
+		p.mu.Lock()
+		p.active = result.ActiveRelays
+		p.mu.Unlock()
+
+		// Start the selected relays
+		for _, rm := range p.active {
+			p.logger.Info("starting relay", zap.String("peer", rm.info.ID.String()), zap.String("region", rm.region))
+			rm.Start(ctx)
+		}
+	} else {
+		// For client nodes or backend nodes without region preference, use standard rebalance
+		if err := p.rebalanceOnce(ctx); err != nil {
+			return nil, err
+		}
+
+		// Only spawn periodic rebalance for client nodes
+		if p.nodeType == ClientNode {
+			go p.loop(ctx)
+		}
 	}
-	// spawn periodic rebalance
-	go p.loop(ctx)
+
 	return p, nil
+}
+
+// nodeTypeString returns a string representation of the node type
+func nodeTypeString(nt NodeType) string {
+	switch nt {
+	case ClientNode:
+		return "client"
+	case BackendNode:
+		return "backend"
+	default:
+		return "unknown"
+	}
+}
+
+// selectRegionalRelays selects the best relays in a specific region
+func (p *Pool) selectRegionalRelays(ctx context.Context, region string, count int) RelaySelectionResult {
+	// Find all relays matching the requested region
+	var regionalManagers []*RelayManager
+	for _, rm := range p.managers {
+		if rm.region == region {
+			regionalManagers = append(regionalManagers, rm)
+		}
+	}
+
+	p.logger.Info("Found region-matching relays",
+		zap.String("region", region),
+		zap.Int("count", len(regionalManagers)))
+
+	// If we don't have enough relays, return an error
+	if len(regionalManagers) < count {
+		return RelaySelectionResult{
+			Error: fmt.Errorf("insufficient relays in region %s: found %d, need %d",
+				region, len(regionalManagers), count),
+		}
+	}
+
+	// Measure and select the best relays in the region
+	type scored struct {
+		rm    *RelayManager
+		avg   time.Duration
+		sd    time.Duration
+		score float64
+	}
+
+	var (
+		wg         sync.WaitGroup
+		mu         sync.Mutex
+		scoredList []scored
+		errors     []error
+	)
+
+	for _, rm := range regionalManagers {
+		wg.Add(1)
+		go func(rm *RelayManager) {
+			defer wg.Done()
+			stats, err := rm.ConnectAndMeasureLatency(ctx)
+			if err != nil {
+				p.logger.Warn("measure failed",
+					zap.String("peer", rm.info.ID.String()), zap.Error(err))
+				mu.Lock()
+				errors = append(errors, err)
+				mu.Unlock()
+				return
+			}
+			sc := float64(stats.Average)*p.latencyWeight +
+				float64(stats.StdDev)*p.stddevWeight
+			mu.Lock()
+			scoredList = append(scoredList, scored{rm, stats.Average, stats.StdDev, sc})
+			mu.Unlock()
+		}(rm)
+	}
+	wg.Wait()
+
+	if len(scoredList) < count {
+		return RelaySelectionResult{
+			Error: fmt.Errorf("not enough healthy relays in region %s: found %d, need %d",
+				region, len(scoredList), count),
+		}
+	}
+
+	sort.Slice(scoredList, func(i, j int) bool {
+		return scoredList[i].score < scoredList[j].score
+	})
+
+	// Take the best 'count' relays
+	var selectedRelays []*RelayManager
+	for i := 0; i < count && i < len(scoredList); i++ {
+		selectedRelays = append(selectedRelays, scoredList[i].rm)
+	}
+
+	return RelaySelectionResult{
+		ActiveRelays: selectedRelays,
+	}
 }
 
 // Stop tears down all active relays.
 func (p *Pool) Stop() {
 	p.logger.Info("Pool stopping...")
-
 	p.stopOnce.Do(func() {
 		// Signal loop to exit
 		close(p.done)
@@ -168,6 +319,7 @@ func (p *Pool) Stop() {
 		p.logger.Info("Pool stopped")
 	})
 }
+
 func (p *Pool) loop(ctx context.Context) {
 	ticker := time.NewTicker(p.rebalanceInterval)
 	defer ticker.Stop()
@@ -195,6 +347,7 @@ func (p *Pool) rebalanceOnce(ctx context.Context) error {
 		sd    time.Duration
 		score float64
 	}
+
 	var (
 		wg         sync.WaitGroup
 		mu         sync.Mutex
@@ -213,7 +366,6 @@ func (p *Pool) rebalanceOnce(ctx context.Context) error {
 			}
 			sc := float64(stats.Average)*p.latencyWeight +
 				float64(stats.StdDev)*p.stddevWeight
-
 			mu.Lock()
 			scoredList = append(scoredList, scored{rm, stats.Average, stats.StdDev, sc})
 			mu.Unlock()
@@ -224,6 +376,7 @@ func (p *Pool) rebalanceOnce(ctx context.Context) error {
 	if len(scoredList) < p.keep {
 		return errors.New("not enough healthy relays")
 	}
+
 	sort.Slice(scoredList, func(i, j int) bool {
 		return scoredList[i].score < scoredList[j].score
 	})
@@ -249,11 +402,13 @@ func (p *Pool) rebalanceOnce(ctx context.Context) error {
 		worstIdx, bestOutIdx  = -1, -1
 		worstScore, bestScore float64
 	)
+
 	// build a quick lookup for oldActive
 	activeSet := make(map[*RelayManager]struct{}, len(oldActive))
 	for _, a := range oldActive {
 		activeSet[a] = struct{}{}
 	}
+
 	for idx, sc := range scoredList {
 		if _, isActive := activeSet[sc.rm]; isActive {
 			if idx > worstIdx {
@@ -270,6 +425,7 @@ func (p *Pool) rebalanceOnce(ctx context.Context) error {
 	if !forceSwap && worstIdx >= 0 && bestOutIdx >= 0 {
 		// how much better is outside?
 		diff := worstScore - bestScore // >0 means outside is better
+
 		// skip if:
 		//   diff <= threshold  AND  worstIdx < keep+margin
 		if diff <= float64(p.absoluteSwapThreshold) && worstIdx < p.keep+p.positionMargin {
@@ -288,6 +444,7 @@ func (p *Pool) rebalanceOnce(ctx context.Context) error {
 	for i := 0; i < p.keep; i++ {
 		best[i] = scoredList[i].rm
 	}
+
 	p.mu.Lock()
 	toStop := difference(p.active, best)
 	toStart := difference(best, p.active)

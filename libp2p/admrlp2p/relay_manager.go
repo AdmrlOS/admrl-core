@@ -8,8 +8,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"math/rand/v2"
-
 	"github.com/libp2p/go-libp2p/core/host"
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
@@ -27,47 +25,159 @@ const (
 	ReservationRefreshInterval = 45 * time.Second
 )
 
+// NodeType represents the type of node using the relay system
+type NodeType int
+
+const (
+	// ClientNode represents mobile or browser clients that need robust relay connections
+	ClientNode NodeType = iota
+	// BackendNode represents server-side nodes with stable connections
+	BackendNode
+)
+
+// RelayConfig contains configuration options for relay connections
+type RelayConfig struct {
+	// Type of node connecting to relays
+	NodeType NodeType
+	// Region identifier for region-based relay selection
+	Region string
+	// Logger instance
+	Logger *zap.Logger
+}
+
+// DefaultRelayConfig returns default configuration for a client node
+func DefaultRelayConfig() RelayConfig {
+	return RelayConfig{
+		NodeType: ClientNode,
+		Logger:   nil,
+	}
+}
+
 // RelayManager manages one relay: connect, reserve, heartbeat, refresh, reconnect.
 type RelayManager struct {
 	host        host.Host
 	info        *peer.AddrInfo
 	isConnected atomic.Bool
-
+	config      RelayConfig
 	// background loops
 	cancelHB context.CancelFunc
 	notifyNb *network.NotifyBundle
-
+	region   string // Region tag for the relay
 	// channels & mutexes
 	reconnectCh chan struct{}
 	mu          sync.Mutex
-
 	// stats
 	hbLast time.Time
 	hbOK   bool
-
 	loopWg sync.WaitGroup
-
 	logger *zap.Logger
 }
 
 // NewRelayManager builds one manager.
 // addr is a multiaddr string; logger is optional.
-func NewRelayManager(h host.Host, addr string, logger *zap.Logger) (*RelayManager, error) {
+func NewRelayManager(h host.Host, addr string, opts ...RelayOption) (*RelayManager, error) {
 	ai, err := peer.AddrInfoFromString(addr)
 	if err != nil {
 		return nil, fmt.Errorf("invalid relay addr: %w", err)
 	}
+
+	config := DefaultRelayConfig()
+	for _, opt := range opts {
+		opt(&config)
+	}
+
+	logger := config.Logger
 	if logger == nil {
 		logger = zap.NewNop()
 	}
+
+	logger = logger.Named("RelayManager").With(zap.String("peer", ai.ID.String()))
+
+	// Extract region from multiaddr if available
+	region := "" // Default empty region
+	for _, ma := range ai.Addrs {
+		// Check for region tag in the multiaddr
+		if regionStr, err := extractRegionFromAddr(ma.String()); err == nil && regionStr != "" {
+			region = regionStr
+			break
+		}
+	}
+
+	if region != "" {
+		logger = logger.With(zap.String("region", region))
+	}
+
 	return &RelayManager{
 		host:        h,
 		info:        ai,
+		region:      region,
+		config:      config,
 		reconnectCh: make(chan struct{}, 1),
 		hbLast:      time.Now(),
 		hbOK:        true,
-		logger:      logger.Named("RelayManager").With(zap.String("peer", ai.ID.String())),
+		logger:      logger,
 	}, nil
+}
+
+// RelayOption configures a RelayManager
+type RelayOption func(*RelayConfig)
+
+// WithNodeType sets the type of node connecting to relays
+func WithNodeType(nodeType NodeType) RelayOption {
+	return func(c *RelayConfig) {
+		c.NodeType = nodeType
+	}
+}
+
+// WithRegion sets the desired region for relay selection
+func WithRegion(region string) RelayOption {
+	return func(c *RelayConfig) {
+		c.Region = region
+	}
+}
+
+// WithLogger sets a custom logger for the relay manager
+func WithLogger(logger *zap.Logger) RelayOption {
+	return func(c *RelayConfig) {
+		c.Logger = logger
+	}
+}
+
+// extractRegionFromAddr attempts to extract a region tag from a multiaddress
+// Format example: /dns4/relay-ap-southeast-2.example.com/tcp/4001/p2p/QmRelay123
+func extractRegionFromAddr(addr string) (string, error) {
+	// This is a simple implementation - in production you'd want more robust parsing
+	// Look for common AWS region patterns in the address
+	regions := []string{
+		"us-east-1", "us-east-2", "us-west-1", "us-west-2",
+		"ap-south-1", "ap-northeast-1", "ap-northeast-2", "ap-southeast-1", "ap-southeast-2",
+		"eu-central-1", "eu-west-1", "eu-west-2", "eu-west-3",
+		"sa-east-1", "libp2p",
+	}
+
+	for _, region := range regions {
+		if regionIdx := indexString(addr, region); regionIdx >= 0 {
+			return region, nil
+		}
+	}
+
+	// If no specific region pattern is found
+	return "", fmt.Errorf("no region found in address")
+}
+
+// indexString is a simple helper to find a substring
+func indexString(s, substr string) int {
+	for i := 0; i <= len(s)-len(substr); i++ {
+		if s[i:i+len(substr)] == substr {
+			return i
+		}
+	}
+	return -1
+}
+
+// GetRegion returns the region tag of the relay
+func (rm *RelayManager) GetRegion() string {
+	return rm.region
 }
 
 // ConnectAndMeasureLatency dials+reserves then does 3–5 heartbeats.
@@ -81,7 +191,7 @@ func (rm *RelayManager) ConnectAndMeasureLatency(ctx context.Context) (*LatencyS
 
 // measure runs N heartbeats and returns avg+stddev.
 func (rm *RelayManager) measure(ctx context.Context) (*LatencyStats, error) {
-	n := 3 + rand.IntN(3)
+	n := 3 // Fixed number for backend nodes
 	samples := make([]time.Duration, 0, n)
 	for i := 0; i < n; i++ {
 		d, err := rm.sendHeartbeat(ctx)
@@ -142,7 +252,7 @@ func (rm *RelayManager) Start(ctx context.Context) {
 	ctx, cancel := context.WithCancel(ctx)
 	rm.cancelHB = cancel
 
-	// register network notifications
+	// Register network notifications for all node types
 	nb := &network.NotifyBundle{
 		ConnectedF: func(_ network.Network, c network.Conn) {
 			if c.RemotePeer() == rm.info.ID {
@@ -155,9 +265,13 @@ func (rm *RelayManager) Start(ctx context.Context) {
 			if c.RemotePeer() == rm.info.ID {
 				rm.logger.Warn("network disconnected")
 				rm.hbOK = false
-				select {
-				case rm.reconnectCh <- struct{}{}:
-				default:
+
+				// For client nodes, trigger reconnect
+				if rm.config.NodeType == ClientNode {
+					select {
+					case rm.reconnectCh <- struct{}{}:
+					default:
+					}
 				}
 			}
 		},
@@ -165,27 +279,37 @@ func (rm *RelayManager) Start(ctx context.Context) {
 	rm.notifyNb = nb
 	rm.host.Network().Notify(nb)
 
-	// start loops
-	rm.loopWg.Add(3) // Add 3 for the three goroutines
-	go func() {
-		defer rm.loopWg.Done()
-		rm.handleReconnections(ctx)
-	}()
-	go func() {
-		defer rm.loopWg.Done()
-		rm.runHeartbeat(ctx)
-	}()
-	go func() {
-		defer rm.loopWg.Done()
-		rm.runRefresh(ctx)
-	}()
-	rm.logger.Info("background loops started")
+	// Start background loops based on node type
+	if rm.config.NodeType == ClientNode {
+		// For client nodes, start all robustness loops
+		rm.loopWg.Add(3)
+		go func() {
+			defer rm.loopWg.Done()
+			rm.handleReconnections(ctx)
+		}()
+		go func() {
+			defer rm.loopWg.Done()
+			rm.runHeartbeat(ctx)
+		}()
+		go func() {
+			defer rm.loopWg.Done()
+			rm.runRefresh(ctx)
+		}()
+		rm.logger.Info("client background loops started")
+	} else {
+		// For backend nodes, just start the reservation refresh loop
+		rm.loopWg.Add(1)
+		go func() {
+			defer rm.loopWg.Done()
+			rm.runRefresh(ctx)
+		}()
+		rm.logger.Info("backend reservation refresh loop started")
+	}
 }
 
 // Stop cancels background loops, de‑registers notifications, closes peer.
 func (rm *RelayManager) Stop() {
 	rm.logger.Info("RelayManager stopping...")
-
 	// Cancel context and unregister notifications
 	rm.mu.Lock()
 	if rm.cancelHB != nil {
@@ -193,7 +317,6 @@ func (rm *RelayManager) Stop() {
 		rm.cancelHB()
 		rm.cancelHB = nil // Prevent double cancel
 	}
-
 	if rm.notifyNb != nil {
 		rm.logger.Debug("Unregistering network notifications")
 		rm.host.Network().StopNotify(rm.notifyNb)
@@ -262,6 +385,7 @@ func (rm *RelayManager) runHeartbeat(ctx context.Context) {
 				}
 				continue
 			}
+
 			if _, err := rm.sendHeartbeat(ctx); err != nil {
 				rm.logger.Warn("heartbeat failed", zap.Error(err))
 				if rm.hbOK {
@@ -289,9 +413,13 @@ func (rm *RelayManager) runRefresh(ctx context.Context) {
 			rv, err := circuit.Reserve(ctx, rm.host, *rm.info)
 			if err != nil {
 				rm.logger.Error("reservation refresh failed", zap.Error(err))
-				select {
-				case rm.reconnectCh <- struct{}{}:
-				default:
+
+				// For client nodes, trigger reconnect
+				if rm.config.NodeType == ClientNode {
+					select {
+					case rm.reconnectCh <- struct{}{}:
+					default:
+					}
 				}
 				continue
 			}
@@ -312,13 +440,16 @@ func (rm *RelayManager) sendHeartbeat(ctx context.Context) (time.Duration, error
 	if _, err := s.Write([]byte("ping")); err != nil {
 		return 0, err
 	}
+
 	buf := make([]byte, 4)
 	if _, err := io.ReadFull(s, buf); err != nil {
 		return 0, err
 	}
+
 	if string(buf) != "pong" {
 		return 0, fmt.Errorf("bad pong: %q", buf)
 	}
+
 	rtt := time.Since(start)
 	rm.hbLast = time.Now()
 	rm.hbOK = true

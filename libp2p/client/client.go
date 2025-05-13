@@ -67,11 +67,20 @@ func (c *Client) Start() error {
 	if len(c.relayAddrs) > 0 {
 		relayPool, err := c.connectToRelaysWithPool()
 		if err != nil {
+			if c.config.IsBackendNode && c.config.StrictRegion {
+				// For strict backend nodes, relay failure is fatal
+				return fmt.Errorf("backend node failed to connect to required relays: %w", err)
+			}
 			logger.Warn("Failed to connect to relays", "error", err)
-			// We continue anyway as relay connection is not critical
+			// For clients or non-strict backends, we continue without relays
 		} else {
 			c.relayPool = relayPool
 		}
+	}
+
+	// For backend nodes, check if they can operate without relays
+	if err := c.checkBackendRelayRequirements(); err != nil {
+		return err
 	}
 
 	// Set up registered stream handlers
@@ -189,19 +198,70 @@ func (c *Client) connectToRelaysWithPool() (RelayPool, error) {
 	// Create the relay pool with admrlp2p using zap logger
 	zapLogger := logger.L()
 
-	pool, err := admrlp2p.EnableRelays(c.ctx, c.host, c.relayAddrs, c.config.RelaysToMaintain,
-		admrlp2p.WithLogger(zapLogger),
-		admrlp2p.WithWeights(c.config.LatencyWeight, c.config.StdDevWeight),
-		admrlp2p.WithRebalanceInterval(c.config.RebalanceInterval),
-		admrlp2p.WithAbsoluteSwapThreshold(c.config.SwapThreshold),
-		admrlp2p.WithPositionMargin(c.config.PositionMargin),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("failed to create relay pool: %v", err)
+	// Determine if this is a backend node
+	var nodeType admrlp2p.NodeType
+	if c.config.IsBackendNode {
+		nodeType = admrlp2p.BackendNode
+		logger.Info("Connecting as backend node", "region", c.config.Region)
+	} else {
+		nodeType = admrlp2p.ClientNode
+		logger.Info("Connecting as client node")
 	}
 
-	logger.Info("Connected to relay pool", "maintaining", c.config.RelaysToMaintain)
+	// Set up options for EnableRelays
+	options := []admrlp2p.PoolOption{
+		admrlp2p.WithPoolLogger(zapLogger),
+		admrlp2p.WithWeights(c.config.LatencyWeight, c.config.StdDevWeight),
+		admrlp2p.WithRebalanceInterval(c.config.RebalanceInterval),
+		admrlp2p.WithPoolNodeType(nodeType),
+		admrlp2p.WithAbsoluteSwapThreshold(c.config.SwapThreshold),
+		admrlp2p.WithPositionMargin(c.config.PositionMargin),
+	}
+
+	// Add region for backend nodes
+	if c.config.IsBackendNode && c.config.Region != "" {
+		options = append(options, admrlp2p.WithDesiredRegion(c.config.Region))
+	}
+
+	// Create the relay pool
+	pool, err := admrlp2p.EnableRelays(c.ctx, c.host, c.relayAddrs, c.config.RelaysToMaintain, options...)
+	if err != nil {
+		if c.config.IsBackendNode {
+			// For backend nodes, relay connection is critical
+			return nil, fmt.Errorf("backend node failed to connect to relays in region %s: %w", c.config.Region, err)
+		}
+		// For client nodes, warn but continue
+		return nil, fmt.Errorf("failed to create relay pool: %w", err)
+	}
+
+	if c.config.IsBackendNode {
+		logger.Info("Backend node connected to relay pool in region", "region", c.config.Region, "maintaining", c.config.RelaysToMaintain)
+	} else {
+		logger.Info("Client connected to relay pool", "maintaining", c.config.RelaysToMaintain)
+	}
+
 	return pool, nil
+}
+
+// checkBackendRelayRequirements verifies if a backend node meets the requirements
+// to operate without relays if StrictRegion is set to false but no relays were found
+func (c *Client) checkBackendRelayRequirements() error {
+	if !c.config.IsBackendNode || c.relayPool != nil {
+		// Not a backend node or has relays, no issue
+		return nil
+	}
+
+	// If StrictRegion is true but we have no relays, this is an error condition
+	if c.config.StrictRegion && c.relayPool == nil {
+		return fmt.Errorf("backend node cannot operate without relays in region %s when StrictRegion is enabled",
+			c.config.Region)
+	}
+
+	// If we get here, it's a backend with StrictRegion=false and no relays
+	logger.Warn("Backend node operating without regional relays - this may limit connectivity",
+		"region", c.config.Region)
+
+	return nil
 }
 
 // printStatusPeriodically prints connection information at regular intervals

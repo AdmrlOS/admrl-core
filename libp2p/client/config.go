@@ -27,6 +27,11 @@ type Config struct {
 	StatusInterval    time.Duration
 	// protocol IDs to register
 	ProtocolIDs []string
+
+	// Backend node specific configuration
+	IsBackendNode bool   // Whether this node is a backend node
+	Region        string // AWS/Cloud region for backend node (e.g., "ap-southeast-2")
+	StrictRegion  bool   // If true, backend nodes will fail to start if no relays found in region
 }
 
 // DefaultConfig returns a default configuration
@@ -46,5 +51,8 @@ func DefaultConfig() *Config {
 		PositionMargin:    3,
 		LatencyWeight:     0.6,
 		StdDevWeight:      0.4,
+		IsBackendNode:     false,
+		Region:            "",
+		StrictRegion:      true,
 	}
 }

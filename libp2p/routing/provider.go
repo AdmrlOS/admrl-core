@@ -68,10 +68,11 @@ type RelayInfo struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// BackendInfo stores information about a backend node
+// This should go in your routing package
 type BackendInfo struct {
-	PeerID    peer.ID   `json:"peer_id"`
+	PeerID    peer.ID   `json:"id"`
 	Addresses []string  `json:"addresses"`
+	Region    string    `json:"region"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
