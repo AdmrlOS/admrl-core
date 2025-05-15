@@ -3,9 +3,10 @@ package hcrypto
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
-	"io"
+	"hash"
 	"net"
 	"sync"
 	"time"
@@ -19,6 +20,7 @@ import (
 	pb "github.com/libp2p/go-libp2p/core/sec/insecure/pb"
 	"github.com/libp2p/go-msgio"
 	"go.uber.org/zap"
+	"golang.org/x/crypto/sha3"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -33,7 +35,7 @@ type Transport struct {
 type TransportOpt func(*Transport)
 
 // WithLogger sets a custom zap logger for the transport
-func WithLogger(logger *zap.Logger) TransportOpt { // Changed parameter type to *zap.Logger
+func WithLogger(logger *zap.Logger) TransportOpt {
 	return func(t *Transport) {
 		if logger != nil {
 			t.logger = logger
@@ -64,55 +66,6 @@ func New(privKey ci.PrivKey, opts ...TransportOpt) *Transport {
 	return t
 }
 
-// --- The rest of the code remains unchanged except for the logger call sites below ---
-
-// bufferConn remains unchanged
-type bufferConn struct {
-	*Conn    // Renamed _Conn to Conn assuming it was a typo or placeholder
-	readBuf  bytes.Buffer
-	writeBuf bytes.Buffer
-	readMu   sync.Mutex
-	writeMu  sync.Mutex
-}
-
-// Assuming _Conn was a placeholder/typo for Conn
-func newBufferConn(c *Conn) *bufferConn { // Changed _Conn to *Conn
-	return &bufferConn{
-		Conn: c,
-	}
-}
-
-func (bc *bufferConn) Read(b []byte) (n int, err error) {
-	bc.readMu.Lock()
-	defer bc.readMu.Unlock()
-	if bc.readBuf.Len() > 0 {
-		return bc.readBuf.Read(b)
-	}
-	// Read a chunk from the underlying connection.
-	tmp := make([]byte, 1<<16)
-	n, err = bc.Conn.Read(tmp)
-	if err != nil {
-		return 0, err
-	}
-	data := tmp[:n]
-	// Save any excess data in the buffer (with a limit).
-	if len(data) > len(b) {
-		extra := data[len(b):]
-		if bc.readBuf.Len()+len(extra) > maxBufferedBytes {
-			return 0, errors.New("buffer overflow: too much unread data")
-		}
-		bc.readBuf.Write(extra)
-		data = data[:len(b)]
-	}
-	return copy(b, data), nil
-}
-
-func (bc *bufferConn) Write(b []byte) (n int, err error) {
-	bc.writeMu.Lock()
-	defer bc.writeMu.Unlock()
-	return bc.Conn.Write(b)
-}
-
 // SecureInbound creates a secure connection from an inbound net.Conn.
 func (t *Transport) SecureInbound(ctx context.Context, insecure net.Conn, p peer.ID) (sec.SecureConn, error) {
 	// Propagate context deadlines.
@@ -120,31 +73,29 @@ func (t *Transport) SecureInbound(ctx context.Context, insecure net.Conn, p peer
 		insecure.SetDeadline(deadline)
 		defer insecure.SetDeadline(time.Time{})
 	}
-	conn := &Conn{
-		Conn:        insecure,
-		local:       t.id,
-		localPubKey: t.key.GetPublic(),
-		// Inbound connections are servers.
-		isClient: false,
-		logger:   t.logger, // Pass the zap logger down
+	conn := &Conn{ // Conn itself will be the sec.SecureConn
+		Conn:         insecure,
+		local:        t.id,
+		localPubKey:  t.key.GetPublic(),
+		localPrivKey: t.key,
+		isClient:     false,
+		logger:       t.logger,
 	}
 	t.logger.Debug("Running handshake for inbound connection")
 
 	if err := conn.runHandshakeSync(ctx); err != nil {
 		insecure.Close()
-
 		t.logger.Error("Handshake failed", zap.Error(err))
 		return nil, fmt.Errorf("handshake inbound failed: %w", err)
 	}
 
 	if p != "" && p != conn.remote {
 		insecure.Close()
-
 		t.logger.Error("Remote peer ID mismatch", zap.Stringer("expected", p), zap.Stringer("received", conn.remote))
 		return nil, fmt.Errorf("remote peer sent unexpected peer ID. expected=%s received=%s", p, conn.remote)
 	}
 	t.logger.Debug("Inbound connection secured", zap.Stringer("remotePeer", conn.remote))
-	return newBufferConn(conn), nil
+	return conn, nil // Return *Conn directly
 }
 
 // SecureOutbound creates a secure connection from an outbound net.Conn.
@@ -153,31 +104,29 @@ func (t *Transport) SecureOutbound(ctx context.Context, insecure net.Conn, p pee
 		insecure.SetDeadline(deadline)
 		defer insecure.SetDeadline(time.Time{})
 	}
-	conn := &Conn{
-		Conn:        insecure,
-		local:       t.id,
-		localPubKey: t.key.GetPublic(),
-		// Outbound connections are clients.
-		isClient: true,
-		logger:   t.logger, // Pass the zap logger down
+	conn := &Conn{ // Conn itself will be the sec.SecureConn
+		Conn:         insecure,
+		local:        t.id,
+		localPubKey:  t.key.GetPublic(),
+		localPrivKey: t.key,
+		isClient:     true,
+		logger:       t.logger,
 	}
 	t.logger.Debug("Running handshake for outbound connection", zap.Stringer("targetPeer", p))
 
 	if err := conn.runHandshakeSync(ctx); err != nil {
 		insecure.Close()
-
 		t.logger.Error("Handshake failed", zap.Error(err))
 		return nil, fmt.Errorf("handshake outbound failed: %w", err)
 	}
 
 	if p != conn.remote {
 		insecure.Close()
-
 		t.logger.Error("Remote peer ID mismatch", zap.Stringer("expected", p), zap.Stringer("received", conn.remote))
 		return nil, fmt.Errorf("remote peer sent unexpected peer ID. expected=%s received=%s", p, conn.remote)
 	}
 	t.logger.Debug("Outbound connection secured", zap.Stringer("remotePeer", conn.remote))
-	return newBufferConn(conn), nil
+	return conn, nil
 }
 
 func (t *Transport) ID() protocol.ID {
@@ -186,193 +135,470 @@ func (t *Transport) ID() protocol.ID {
 
 // Conn represents our secure connection.
 type Conn struct {
-	net.Conn                          // underlying connection
-	local, remote             peer.ID // local and remote peer IDs
+	net.Conn
+	local, remote             peer.ID
 	localPubKey, remotePubKey ci.PubKey
-	// The shared symmetric keys derived from the key exchange.
-	authKey *SecretKey // Needs to be defined or imported
-	encKey1 *SecretKey // Needs to be defined or imported
-	encKey2 *SecretKey // Needs to be defined or imported
-	// isClient indicates whether this connection was initiated outbound (client role)
-	isClient bool
-	// Logger for the connection
-	logger *zap.Logger // Changed type to *zap.Logger
+	localPrivKey              ci.PrivKey
+	writeKey                  *SecretKey
+	readKey                   *SecretKey
+	isClient                  bool
+	logger                    *zap.Logger
+	msgReader                 msgio.ReadCloser
+	msgWriter                 msgio.WriteCloser
+	localNonce                []byte
+	remoteNonce               []byte
+	decryptedMessageBuffer    *bytes.Buffer
+	connReadMutex             sync.Mutex
+	connWriteMutex            sync.Mutex
+	transcriptHasher          hash.Hash
 }
 
-// --- Handshake: Identity exchange and X-Wing-based key exchange ---
-// runHandshakeSync first performs an exchange of identity (using your existing pb.Exchange)
-// and then calls runHybridHandshake which we now rework to use Cloudflare's X-Wing KEM.
+// Close ensures underlying connection and message readers/writers are closed.
+func (c *Conn) Close() error {
+	// If writeKey or readKey are not nil, clear them.
+	if c.writeKey != nil {
+		c.writeKey.Clear()
+		c.writeKey = nil
+	}
+	if c.readKey != nil {
+		c.readKey.Clear()
+		c.readKey = nil
+	}
+	// Consider if msgReader/msgWriter need explicit closing,
+	// though msgio typically wraps the net.Conn which is closed here.
+	return c.Conn.Close()
+}
+
 func (c *Conn) runHandshakeSync(ctx context.Context) error {
-	// (1) Identity exchange phase.
-	msg, err := makeExchangeMessage(c.localPubKey)
-	if err != nil {
-		return fmt.Errorf("creating exchange message: %w", err)
-	}
-	c.logger.Debug("Sending identity exchange message")
+	hsWriter := msgio.NewVarintWriter(c.Conn)
+	hsReader := msgio.NewVarintReaderSize(c.Conn, maxHandshakeMessageSize)
 
-	remoteMsg, err := readWriteMsg(c.Conn, msg) // Pass *Conn, not *pb.Exchange assuming func signature change
-	if err != nil {
-		// Note: No specific logger call here in original, adding one potentially helpful
-		c.logger.Error("Identity exchange read/write failed", zap.Error(err))
-		return fmt.Errorf("exchange message failed: %w", err)
-	}
-	c.logger.Debug("Received identity exchange message")
+	c.transcriptHasher = sha3.New256()
+	c.logger.Debug("Starting optimized handshake process")
 
-	remotePubkey, err := ci.PublicKeyFromProto(remoteMsg.Pubkey)
-	if err != nil {
-		return fmt.Errorf("failed to parse remote public key: %w", err)
-	}
-	remoteID, err := peer.IDFromBytes(remoteMsg.Id)
-	if err != nil {
-		return fmt.Errorf("failed to derive remote peer id: %w", err)
-	}
-	if !remoteID.MatchesPublicKey(remotePubkey) {
-		calculatedID, _ := peer.IDFromPublicKey(remotePubkey)
+	var localNonce, remoteNonce []byte
+	var localIDBytes, remoteIDBytes []byte
+	var localIDSig, remoteIDSig []byte
+	var serverXWingPKBytes, serverXWingPKSig []byte
+	var clientKEMCiphertext []byte
+	var sharedKeyFromKEM []byte
 
-		c.logger.Error("Remote peer ID mismatch during handshake",
-			zap.Stringer("received", remoteID),
-			zap.Stringer("calculated", calculatedID),
-		)
-		return fmt.Errorf("remote peer id mismatch: received=%s calculated=%s", remoteID, calculatedID)
-	}
-	c.remotePubKey = remotePubkey
-	c.remote = remoteID
-	c.logger.Debug("Identity exchange complete", zap.Stringer("remotePeer", c.remote))
+	// Defer clearing of sensitive handshake materials
+	defer func() {
+		if sharedKeyFromKEM != nil {
+			secureZero(sharedKeyFromKEM)
+		}
+		// Other potentially sensitive intermediate variables like skXWingEphBytes are
+		// already zeroed in their immediate scope if they were packed xwing private keys.
+		// localNonce, remoteNonce etc. could be zeroed here if desired, though less critical
+		// than KEM secrets or derived keys.
+	}()
 
-	// (2) X-Wing KEM-based key exchange.
-	// We use a client/server role determined by a constant-time comparison on the raw peer.ID bytes.
-	roleStr := "server"
 	if c.isClient {
-		roleStr = "client"
-	}
-	c.logger.Debug("Starting X-Wing handshake", zap.String("role", roleStr))
+		// --- Client Handshake ---
 
-	if err := c.runHybridHandshake(ctx); err != nil {
-		// Note: No specific logger call here in original, adding one potentially helpful
-		c.logger.Error("X-Wing handshake failed", zap.Error(err))
-		return fmt.Errorf("X-Wing handshake failed: %w", err)
+		// Flight 1: Client -> Server (Nonce_C, ID_C_bytes)
+		c.logger.Debug("Client: Preparing Flight 1")
+		localNonce = make([]byte, 32)
+		if _, err := rand.Read(localNonce); err != nil {
+			return fmt.Errorf("client: generating nonce: %w", err)
+		}
+		c.localNonce = localNonce // Store for later use in signing
+
+		var err error
+		localIDExchangeMsg, err := makeExchangeMessage(c.localPubKey)
+		if err != nil {
+			return fmt.Errorf("client: creating local exchange message: %w", err)
+		}
+		localIDBytes, err = proto.Marshal(localIDExchangeMsg)
+		if err != nil {
+			return fmt.Errorf("client: marshalling local exchange message: %w", err)
+		}
+
+		c.logger.Debug("Client: Sending Nonce_C and ID_C_bytes")
+		if err := hsWriter.WriteMsg(localNonce); err != nil {
+			return fmt.Errorf("client: writing Nonce_C: %w", err)
+		}
+		if err := hsWriter.WriteMsg(localIDBytes); err != nil {
+			return fmt.Errorf("client: writing ID_C_bytes: %w", err)
+		}
+		// Add client's initial messages to transcript
+		c.transcriptHasher.Write(localNonce)
+		c.transcriptHasher.Write(localIDBytes)
+
+		// Flight 2: Server -> Client (Receive Nonce_S, ID_S_bytes, Sig_S, XWPK_S_bytes, XWSig_S)
+		c.logger.Debug("Client: Waiting for Flight 2 from Server")
+		remoteNonceMsg, err := hsReader.ReadMsg()
+		if err != nil {
+			return fmt.Errorf("client: reading Nonce_S: %w", err)
+		}
+		defer hsReader.ReleaseMsg(remoteNonceMsg)
+		remoteNonce = make([]byte, len(remoteNonceMsg))
+		copy(remoteNonce, remoteNonceMsg)
+		c.remoteNonce = remoteNonce // Store for verifying server's signature later? No, server signs its own ID + our Nonce_C
+
+		remoteIDBytesMsg, err := hsReader.ReadMsg()
+		if err != nil {
+			return fmt.Errorf("client: reading ID_S_bytes: %w", err)
+		}
+		defer hsReader.ReleaseMsg(remoteIDBytesMsg)
+		remoteIDBytes = make([]byte, len(remoteIDBytesMsg))
+		copy(remoteIDBytes, remoteIDBytesMsg)
+
+		remoteIDSigMsg, err := hsReader.ReadMsg()
+		if err != nil {
+			return fmt.Errorf("client: reading Sig_S: %w", err)
+		}
+		defer hsReader.ReleaseMsg(remoteIDSigMsg)
+		remoteIDSig = make([]byte, len(remoteIDSigMsg))
+		copy(remoteIDSig, remoteIDSigMsg)
+
+		serverXWingPKBytesMsg, err := hsReader.ReadMsg()
+		if err != nil {
+			return fmt.Errorf("client: reading XWPK_S_bytes: %w", err)
+		}
+		defer hsReader.ReleaseMsg(serverXWingPKBytesMsg)
+		serverXWingPKBytes = make([]byte, len(serverXWingPKBytesMsg))
+		copy(serverXWingPKBytes, serverXWingPKBytesMsg)
+
+		serverXWingPKSigMsg, err := hsReader.ReadMsg()
+		if err != nil {
+			return fmt.Errorf("client: reading XWSig_S: %w", err)
+		}
+		defer hsReader.ReleaseMsg(serverXWingPKSigMsg)
+		serverXWingPKSig = make([]byte, len(serverXWingPKSigMsg))
+		copy(serverXWingPKSig, serverXWingPKSigMsg)
+		c.logger.Debug("Client: Received all messages from Server's Flight 2")
+
+		// Process Server's messages from Flight 2
+		remoteExchangeMsgS := new(pb.Exchange)
+		if err := proto.Unmarshal(remoteIDBytes, remoteExchangeMsgS); err != nil {
+			return fmt.Errorf("client: unmarshalling server's exchange message: %w", err)
+		}
+		c.remotePubKey, err = ci.PublicKeyFromProto(remoteExchangeMsgS.Pubkey)
+		if err != nil {
+			return fmt.Errorf("client: parsing server's public key: %w", err)
+		}
+		c.remote, err = peer.IDFromBytes(remoteExchangeMsgS.Id)
+		if err != nil {
+			return fmt.Errorf("client: deriving server's peer ID: %w", err)
+		}
+		if !c.remote.MatchesPublicKey(c.remotePubKey) {
+			return errors.New("client: server peer ID does not match its public key")
+		}
+
+		// Verify Sig_S (server's sig over its ID_S_bytes || Nonce_C)
+		serverDataToVerify := append(append([]byte{}, remoteIDBytes...), localNonce...)
+		sigOk, err := c.remotePubKey.Verify(serverDataToVerify, remoteIDSig)
+		if err != nil || !sigOk {
+			return fmt.Errorf("client: verifying server's identity signature failed (ok=%t): %w", sigOk, err)
+		}
+		c.logger.Debug("Client: Server's identity signature verified")
+
+		// Verify XWSig_S (server's sig over its XWPK_S_bytes)
+		sigOk, err = c.remotePubKey.Verify(serverXWingPKBytes, serverXWingPKSig)
+		if err != nil || !sigOk {
+			return fmt.Errorf("client: verifying server's X-Wing PK signature failed (ok=%t): %w", sigOk, err)
+		}
+		c.logger.Debug("Client: Server's X-Wing PK signature verified")
+		if len(serverXWingPKBytes) != xwing.PublicKeySize {
+			return fmt.Errorf("client: invalid server X-Wing PK size: got %d", len(serverXWingPKBytes))
+		}
+
+		// Add server's flight 2 messages to transcript (Nonce_S, ID_S_bytes, Sig_S, XWPK_S_bytes, XWSig_S)
+		// Canonical order: N_c (done), N_s, ID_c (done), Sig_c (later), ID_s, Sig_s, XWPK_s, Sig_s(XWPK_s), CT_kem (later)
+		c.transcriptHasher.Write(remoteNonce) // Nonce_S
+		// ID_C_bytes already written
+		// Sig_C will be written when generated
+		c.transcriptHasher.Write(remoteIDBytes)      // ID_S_bytes
+		c.transcriptHasher.Write(remoteIDSig)        // Sig_S
+		c.transcriptHasher.Write(serverXWingPKBytes) // XWPK_S_bytes
+		c.transcriptHasher.Write(serverXWingPKSig)   // XWSig_S(XWPK_S)
+
+		// Flight 3: Client -> Server (Sig_C, CT_CS, EncClientFinished)
+		c.logger.Debug("Client: Preparing Flight 3")
+		// Create Sig_C (client's sig over its ID_C_bytes || Nonce_S)
+		clientDataToSign := append(append([]byte{}, localIDBytes...), remoteNonce...)
+		localIDSig, err = c.localPrivKey.Sign(clientDataToSign)
+		if err != nil {
+			return fmt.Errorf("client: signing own identity: %w", err)
+		}
+
+		// Encapsulate KEM
+		var kemCT []byte
+		sharedKeyFromKEM, kemCT, err = xwing.Encapsulate(serverXWingPKBytes, nil)
+		if err != nil {
+			return fmt.Errorf("client: KEM encapsulation failed: %w", err)
+		}
+		clientKEMCiphertext = kemCT
+
+		// Add client's remaining contributions to transcript before key derivation
+		// Order: Sig_C, CT_kem
+		c.transcriptHasher.Write(localIDSig)          // Sig_C
+		c.transcriptHasher.Write(clientKEMCiphertext) // CT_CS
+
+		// Derive keys
+		finalTranscriptHash := c.transcriptHasher.Sum(nil)
+		c.logger.Debug("Client: Final transcript hash for KDF", zap.Binary("hash", finalTranscriptHash))
+		c.writeKey, c.readKey, err = deriveSecureKeys(sharedKeyFromKEM, finalTranscriptHash, c.isClient)
+		if err != nil {
+			return fmt.Errorf("client: key derivation failed: %w", err)
+		}
+		c.logger.Info("Client: Symmetric keys derived")
+
+		// Encrypt ClientFinished
+		encClientFinishedMsg, err := Encrypt([]byte(KeyConfirmationClientFinished), c.writeKey)
+		if err != nil {
+			return fmt.Errorf("client: encrypting finished message: %w", err)
+		}
+
+		c.logger.Debug("Client: Sending Sig_C, CT_CS, EncClientFinished")
+		if err := hsWriter.WriteMsg(localIDSig); err != nil {
+			return fmt.Errorf("client: writing Sig_C: %w", err)
+		}
+		if err := hsWriter.WriteMsg(clientKEMCiphertext); err != nil {
+			return fmt.Errorf("client: writing CT_CS: %w", err)
+		}
+		if err := hsWriter.WriteMsg(serializeEncryptedMessage(encClientFinishedMsg)); err != nil {
+			return fmt.Errorf("client: writing EncClientFinished: %w", err)
+		}
+
+		// Flight 4: Server -> Client (Receive EncServerFinished)
+		c.logger.Debug("Client: Waiting for Flight 4 (EncServerFinished)")
+		encServerFinishedMsgBytes, err := hsReader.ReadMsg()
+		if err != nil {
+			return fmt.Errorf("client: reading EncServerFinished: %w", err)
+		}
+		defer hsReader.ReleaseMsg(encServerFinishedMsgBytes)
+
+		emServerFinished, err := deserializeEncryptedMessage(encServerFinishedMsgBytes)
+		if err != nil {
+			return fmt.Errorf("client: deserializing server finished: %w", err)
+		}
+		decServerFinished, err := Decrypt(emServerFinished, c.readKey)
+		if err != nil {
+			return fmt.Errorf("client: decrypting server finished: %w", err)
+		}
+		if !bytes.Equal(decServerFinished, []byte(KeyConfirmationServerFinished)) {
+			return errors.New("client: server key confirmation failed: message mismatch")
+		}
+		c.logger.Info("Client: Server key confirmation successful. Handshake complete.")
+
+	} else {
+		// --- Server Handshake ---
+
+		// Flight 1: Client -> Server (Receive Nonce_C, ID_C_bytes)
+		c.logger.Debug("Server: Waiting for Flight 1 from Client")
+		remoteNonceMsg, err := hsReader.ReadMsg()
+		if err != nil {
+			return fmt.Errorf("server: reading Nonce_C: %w", err)
+		}
+		defer hsReader.ReleaseMsg(remoteNonceMsg)
+		remoteNonce = make([]byte, len(remoteNonceMsg))
+		copy(remoteNonce, remoteNonceMsg)
+		c.remoteNonce = remoteNonce
+
+		remoteIDBytesMsg, err := hsReader.ReadMsg()
+		if err != nil {
+			return fmt.Errorf("server: reading ID_C_bytes: %w", err)
+		}
+		defer hsReader.ReleaseMsg(remoteIDBytesMsg)
+		remoteIDBytes = make([]byte, len(remoteIDBytesMsg))
+		copy(remoteIDBytes, remoteIDBytesMsg)
+		c.logger.Debug("Server: Received Nonce_C and ID_C_bytes from Client")
+
+		// Add client's initial messages to transcript
+		c.transcriptHasher.Write(remoteNonce)   // Nonce_C
+		c.transcriptHasher.Write(remoteIDBytes) // ID_C_bytes
+
+		// Process Client's ID
+		remoteExchangeMsgC := new(pb.Exchange)
+		if err := proto.Unmarshal(remoteIDBytes, remoteExchangeMsgC); err != nil {
+			return fmt.Errorf("server: unmarshalling client's exchange message: %w", err)
+		}
+		c.remotePubKey, err = ci.PublicKeyFromProto(remoteExchangeMsgC.Pubkey)
+		if err != nil {
+			return fmt.Errorf("server: parsing client's public key: %w", err)
+		}
+		c.remote, err = peer.IDFromBytes(remoteExchangeMsgC.Id)
+		if err != nil {
+			return fmt.Errorf("server: deriving client's peer ID: %w", err)
+		}
+		if !c.remote.MatchesPublicKey(c.remotePubKey) {
+			return errors.New("server: client peer ID does not match its public key")
+		}
+
+		// Flight 2: Server -> Client (Nonce_S, ID_S_bytes, Sig_S, XWPK_S_bytes, XWSig_S)
+		c.logger.Debug("Server: Preparing Flight 2")
+		localNonce = make([]byte, 32)
+		if _, err := rand.Read(localNonce); err != nil {
+			return fmt.Errorf("server: generating Nonce_S: %w", err)
+		}
+		c.localNonce = localNonce
+
+		localIDExchangeMsg, err := makeExchangeMessage(c.localPubKey)
+		if err != nil {
+			return fmt.Errorf("server: creating local exchange message: %w", err)
+		}
+		localIDBytes, err = proto.Marshal(localIDExchangeMsg)
+		if err != nil {
+			return fmt.Errorf("server: marshalling local exchange message: %w", err)
+		}
+
+		// Create Sig_S (server's sig over its ID_S_bytes || Nonce_C)
+		serverDataToSign := append(append([]byte{}, localIDBytes...), remoteNonce...)
+		localIDSig, err = c.localPrivKey.Sign(serverDataToSign)
+		if err != nil {
+			return fmt.Errorf("server: signing own identity: %w", err)
+		}
+
+		// Generate X-Wing ephemeral keys
+		skXWingEph, pkXWingEph, err := xwing.GenerateKeyPair(nil)
+		if err != nil {
+			return fmt.Errorf("server: generating X-Wing KEM pair: %w", err)
+		}
+		// Ensure skXWingEph is zeroed after use (it is, via skXWingEphBytes in decapsulate path)
+
+		serverXWingPKBytes = make([]byte, xwing.PublicKeySize)
+		pkXWingEph.Pack(serverXWingPKBytes)
+
+		serverXWingPKSig, err = c.localPrivKey.Sign(serverXWingPKBytes)
+		if err != nil {
+			return fmt.Errorf("server: signing X-Wing PK: %w", err)
+		}
+
+		// Add server's flight 2 messages to transcript
+		// Order: N_s, ID_s, Sig_s, XWPK_s, Sig_s(XWPK_s)
+		c.transcriptHasher.Write(localNonce) // Nonce_S
+		// ID_C_bytes already written. Sig_C comes from client later
+		c.transcriptHasher.Write(localIDBytes)       // ID_S_bytes
+		c.transcriptHasher.Write(localIDSig)         // Sig_S
+		c.transcriptHasher.Write(serverXWingPKBytes) // XWPK_S_bytes
+		c.transcriptHasher.Write(serverXWingPKSig)   // XWSig_S(XWPK_S)
+		// CT_kem comes from client later
+
+		c.logger.Debug("Server: Sending Nonce_S, ID_S_bytes, Sig_S, XWPK_S_bytes, XWSig_S")
+		if err := hsWriter.WriteMsg(localNonce); err != nil {
+			return fmt.Errorf("server: writing Nonce_S: %w", err)
+		}
+		if err := hsWriter.WriteMsg(localIDBytes); err != nil {
+			return fmt.Errorf("server: writing ID_S_bytes: %w", err)
+		}
+		if err := hsWriter.WriteMsg(localIDSig); err != nil {
+			return fmt.Errorf("server: writing Sig_S: %w", err)
+		}
+		if err := hsWriter.WriteMsg(serverXWingPKBytes); err != nil {
+			return fmt.Errorf("server: writing XWPK_S_bytes: %w", err)
+		}
+		secureZero(serverXWingPKBytes) // Zero the ephemeral public key bytes after sending and transcripting
+		if err := hsWriter.WriteMsg(serverXWingPKSig); err != nil {
+			return fmt.Errorf("server: writing XWSig_S: %w", err)
+		}
+
+		// Flight 3: Client -> Server (Receive Sig_C, CT_CS, EncClientFinished)
+		c.logger.Debug("Server: Waiting for Flight 3 from Client")
+		remoteIDSigMsg, err := hsReader.ReadMsg()
+		if err != nil {
+			return fmt.Errorf("server: reading Sig_C: %w", err)
+		}
+		defer hsReader.ReleaseMsg(remoteIDSigMsg)
+		remoteIDSig = make([]byte, len(remoteIDSigMsg))
+		copy(remoteIDSig, remoteIDSigMsg)
+
+		clientKEMCiphertextMsg, err := hsReader.ReadMsg()
+		if err != nil {
+			return fmt.Errorf("server: reading CT_CS: %w", err)
+		}
+		defer hsReader.ReleaseMsg(clientKEMCiphertextMsg)
+		clientKEMCiphertext = make([]byte, len(clientKEMCiphertextMsg))
+		copy(clientKEMCiphertext, clientKEMCiphertextMsg)
+
+		encClientFinishedMsgBytes, err := hsReader.ReadMsg()
+		if err != nil {
+			return fmt.Errorf("server: reading EncClientFinished: %w", err)
+		}
+		defer hsReader.ReleaseMsg(encClientFinishedMsgBytes)
+		c.logger.Debug("Server: Received Sig_C, CT_CS, EncClientFinished from Client")
+
+		// Process Client's messages from Flight 3
+		// Verify Sig_C (client's sig over its ID_C_bytes || Nonce_S)
+		clientDataToVerify := append(append([]byte{}, remoteIDBytes...), localNonce...)
+		sigOk, err := c.remotePubKey.Verify(clientDataToVerify, remoteIDSig)
+		if err != nil || !sigOk {
+			return fmt.Errorf("server: verifying client's identity signature failed (ok=%t): %w", sigOk, err)
+		}
+		c.logger.Debug("Server: Client's identity signature verified")
+
+		// Decapsulate KEM
+		if len(clientKEMCiphertext) != xwing.CiphertextSize {
+			return fmt.Errorf("server: invalid client KEM ciphertext size: got %d", len(clientKEMCiphertext))
+		}
+		skXWingEphBytes := make([]byte, xwing.PrivateKeySize)
+		skXWingEph.Pack(skXWingEphBytes)
+		sharedKeyFromKEM = xwing.Decapsulate(clientKEMCiphertext, skXWingEphBytes)
+		secureZero(skXWingEphBytes) // Crucial: Zero the packed private key bytes
+
+		// Add client's remaining contributions to transcript before key derivation
+		// Order: Sig_C, CT_kem
+		c.transcriptHasher.Write(remoteIDSig)         // Sig_C
+		c.transcriptHasher.Write(clientKEMCiphertext) // CT_CS
+
+		// Derive keys
+		finalTranscriptHash := c.transcriptHasher.Sum(nil)
+		c.logger.Debug("Server: Final transcript hash for KDF", zap.Binary("hash", finalTranscriptHash))
+		c.writeKey, c.readKey, err = deriveSecureKeys(sharedKeyFromKEM, finalTranscriptHash, c.isClient)
+		if err != nil {
+			return fmt.Errorf("server: key derivation failed: %w", err)
+		}
+		c.logger.Info("Server: Symmetric keys derived")
+
+		// Decrypt and Verify ClientFinished
+		emClientFinished, err := deserializeEncryptedMessage(encClientFinishedMsgBytes)
+		if err != nil {
+			return fmt.Errorf("server: deserializing client finished: %w", err)
+		}
+		decClientFinished, err := Decrypt(emClientFinished, c.readKey)
+		if err != nil {
+			return fmt.Errorf("server: decrypting client finished: %w", err)
+		}
+		if !bytes.Equal(decClientFinished, []byte(KeyConfirmationClientFinished)) {
+			return errors.New("server: client key confirmation failed: message mismatch")
+		}
+		c.logger.Debug("Server: Client key confirmation successful")
+
+		// Flight 4: Server -> Client (Send EncServerFinished)
+		c.logger.Debug("Server: Preparing Flight 4 (EncServerFinished)")
+		encServerFinishedMsg, err := Encrypt([]byte(KeyConfirmationServerFinished), c.writeKey)
+		if err != nil {
+			return fmt.Errorf("server: encrypting server finished: %w", err)
+		}
+
+		c.logger.Debug("Server: Sending EncServerFinished")
+		if err := hsWriter.WriteMsg(serializeEncryptedMessage(encServerFinishedMsg)); err != nil {
+			return fmt.Errorf("server: writing EncServerFinished: %w", err)
+		}
+		c.logger.Info("Server: Handshake complete.")
 	}
-	c.logger.Debug("X-Wing handshake completed successfully")
+
+	// If we reached here, handshake is successful.
+	// Set up persistent msgio Reader/Writer for application data.
+	if msgErr := c.initMsgIO(); msgErr != nil {
+		return fmt.Errorf("failed to initialize message I/O: %w", msgErr)
+	}
+
+	c.logger.Debug("Optimized handshake completed successfully, keys established and confirmed.")
 	return nil
 }
 
-// runHybridHandshake implements a key exchange using Cloudflare's X-Wing KEM.
-// Role determination: if c.local < c.remote (using bytes.Compare) then act as client.
-func (c *Conn) runHybridHandshake(ctx context.Context) error {
-	w := msgio.NewVarintWriter(c.Conn)
-	r := msgio.NewVarintReaderSize(c.Conn, maxMessageSize)
-
-	if c.isClient {
-		// Client role.
-		c.logger.Debug("Starting X-Wing handshake as client")
-
-		// (a) Read the server's ephemeral X-Wing public key.
-		serverPub, err := r.ReadMsg()
-		if err != nil {
-			// Note: No specific logger call here in original, adding one potentially helpful
-			c.logger.Error("Client failed to read server ephemeral public key", zap.Error(err))
-			return fmt.Errorf("client: failed to read server ephemeral public key: %w", err)
-		}
-		defer r.ReleaseMsg(serverPub) // Ensure message buffer is released
-
-		c.logger.Debug("Received server ephemeral public key", zap.Int("size", len(serverPub)))
-
-		if len(serverPub) != xwing.PublicKeySize {
-			err = fmt.Errorf("client: invalid server ephemeral public key size: got %d", len(serverPub))
-			c.logger.Error("Invalid server key size", zap.Error(err))
-			return err
-		}
-
-		// (b) Encapsulate using the server's ephemeral public key.
-		c.logger.Debug("Encapsulating with server's ephemeral key")
-		sharedKey, ct, err := xwing.Encapsulate(serverPub, nil)
-		if err != nil {
-			c.logger.Error("Client encapsulation failed", zap.Error(err))
-			return fmt.Errorf("client: encapsulation failed: %w", err)
-		}
-
-		// (c) Send the encapsulation ciphertext to the server.
-
-		c.logger.Debug("Sending encapsulation ciphertext to server", zap.Int("size", len(ct)))
-		if err := w.WriteMsg(ct); err != nil {
-			c.logger.Error("Client failed to write ciphertext", zap.Error(err))
-			return fmt.Errorf("client: failed to write ciphertext: %w", err)
-		}
-
-		// (d) Derive symmetric keys from the shared key.
-
-		c.logger.Debug("Deriving symmetric keys from shared key (client)")
-		authKey, encKey1, encKey2, err := deriveFromSharedKey(sharedKey)
-		if err != nil {
-			c.logger.Error("Client key derivation failed", zap.Error(err))
-			return fmt.Errorf("client: key derivation failed: %w", err)
-		}
-		c.authKey = authKey
-		c.encKey1 = encKey1
-		c.encKey2 = encKey2
-
-	} else {
-		// Server role.
-
-		c.logger.Debug("Starting X-Wing handshake as server")
-
-		// (a) Generate an ephemeral X-Wing key pair.
-
-		c.logger.Debug("Generating ephemeral X-Wing key pair")
-		sk, pk, err := xwing.GenerateKeyPair(nil)
-		if err != nil {
-			c.logger.Error("Server GenerateKeyPair failed", zap.Error(err))
-			return fmt.Errorf("server: GenerateKeyPair failed: %w", err)
-		}
-
-		// (b) Send the ephemeral public key.
-		pubBuf := make([]byte, xwing.PublicKeySize)
-		pk.Pack(pubBuf)
-
-		c.logger.Debug("Sending ephemeral public key to client", zap.Int("size", len(pubBuf)))
-		if err := w.WriteMsg(pubBuf); err != nil {
-			c.logger.Error("Server failed to send ephemeral public key", zap.Error(err))
-			return fmt.Errorf("server: failed to send ephemeral public key: %w", err)
-		}
-
-		// (c) Wait for the encapsulation ciphertext from the client.
-		ct, err := r.ReadMsg()
-		if err != nil {
-			c.logger.Error("Server failed to read ciphertext", zap.Error(err))
-			return fmt.Errorf("server: failed to read ciphertext: %w", err)
-		}
-		defer r.ReleaseMsg(ct) // Ensure message buffer is released
-
-		c.logger.Debug("Received encapsulation ciphertext from client", zap.Int("size", len(ct)))
-
-		if len(ct) != xwing.CiphertextSize {
-			err = fmt.Errorf("server: invalid ciphertext size: got %d", len(ct))
-			c.logger.Error("Invalid client ciphertext size", zap.Error(err))
-			return err
-		}
-
-		// (d) Pack the private key for decapsulation.
-		skBuf := make([]byte, xwing.PrivateKeySize)
-		sk.Pack(skBuf)
-
-		// (e) Decapsulate the ciphertext to get the shared key.
-
-		c.logger.Debug("Decapsulating ciphertext to get shared key")
-		// Note: Decapsulate doesn't return an error in circl's API, relies on key correctness implicitly
-		sharedKey := xwing.Decapsulate(ct, skBuf)
-
-		// (f) Derive symmetric keys from the shared key.
-
-		c.logger.Debug("Deriving symmetric keys from shared key (server)")
-		authKey, encKey1, encKey2, err := deriveFromSharedKey(sharedKey)
-		if err != nil {
-			c.logger.Error("Server key derivation failed", zap.Error(err))
-			return fmt.Errorf("server: key derivation failed: %w", err)
-		}
-		c.authKey = authKey
-		c.encKey1 = encKey1
-		c.encKey2 = encKey2
+// initMsgIO initializes the message reader and writer for application data.
+// This should be called after a successful handshake when keys are established.
+func (c *Conn) initMsgIO() error {
+	if c.writeKey == nil || c.readKey == nil {
+		return errors.New("cannot initialize message I/O without established keys")
 	}
+	// These use the *underlying* c.Conn.
+	c.msgReader = msgio.NewVarintReaderSize(c.Conn, MaxMessageSize) // MaxMessageSize for payload
+	c.msgWriter = msgio.NewVarintWriter(c.Conn)
 	return nil
 }
 
@@ -392,136 +618,109 @@ func makeExchangeMessage(pubkey ci.PubKey) (*pb.Exchange, error) {
 	}, nil
 }
 
-// readWriteMsg - Corrected signature based on usage in runHandshakeSync
-// Assuming the previous code meant pb.Exchange, not _pb.Exchange.
-func readWriteMsg(rw io.ReadWriter, out *pb.Exchange) (*pb.Exchange, error) {
-	outBytes, err := proto.Marshal(out)
-	if err != nil {
-		return nil, fmt.Errorf("failed to marshal exchange message: %w", err)
-	}
-
-	wresult := make(chan error, 1)
-	go func() {
-		w := msgio.NewVarintWriter(rw)
-		wresult <- w.WriteMsg(outBytes)
-		close(wresult)
-	}()
-
-	r := msgio.NewVarintReaderSize(rw, maxMessageSize)
-	b, err1 := r.ReadMsg()
-	// Ensure message buffer is released even on error
-	if b != nil {
-		defer r.ReleaseMsg(b)
-	}
-	err2 := <-wresult
-
-	if err1 != nil {
-		return nil, fmt.Errorf("failed to read remote exchange message: %w", err1)
-	}
-	if err2 != nil {
-		// Buffer already released by defer if b wasn't nil
-		return nil, fmt.Errorf("failed to write local exchange message: %w", err2)
-	}
-
-	inMsg := new(pb.Exchange)
-	if err := proto.Unmarshal(b, inMsg); err != nil {
-		return nil, fmt.Errorf("failed to unmarshal remote exchange: %w", err)
-	}
-	// Buffer released by defer
-	return inMsg, nil
-}
-
 // The Read and Write methods below provide transparent encryption/decryption
-// using the established symmetric keys. They call Encrypt/Decrypt defined elsewhere.
-// No logger calls needed updating here.
+// using the established symmetric keys.
+// (Ensure Conn.Write has the connWriteMutex.Lock/Unlock as previously suggested)
 func (c *Conn) Read(b []byte) (n int, err error) {
-	r := msgio.NewVarintReaderSize(c.Conn, MaxMessageSize) // Used constant MaxMessageSize
-	msg, err := r.ReadMsg()
-	if err != nil {
-		return 0, err
-	}
-	defer r.ReleaseMsg(msg)
+	c.connReadMutex.Lock()
+	defer c.connReadMutex.Unlock()
 
-	var plaintext []byte
-	if c.encKey1 != nil { // Check if keys are established (handshake complete)
-		em, err := deserializeEncryptedMessage(msg)
-		if err != nil {
-			return 0, fmt.Errorf("failed to deserialize encrypted message: %w", err)
-		}
-		// Assuming Decrypt uses the keys appropriately
-		plaintext, err = Decrypt(em, c.encKey1, c.encKey2, c.authKey)
-		if err != nil {
-			return 0, fmt.Errorf("failed to decrypt message: %w", err)
-		}
-	} else {
-		// Should not happen if handshake is always run before Read/Write outside handshake itself
-		c.logger.Warn("Read called before encryption keys established") // Added warning
-		plaintext = msg                                                 // Or return error?
+	if c.decryptedMessageBuffer == nil {
+		c.decryptedMessageBuffer = bytes.NewBuffer(make([]byte, 0, MaxMessageSize))
 	}
 
-	n = copy(b, plaintext)
-	// Handle potential buffer overflow if copy didn't fit everything
-	if n < len(plaintext) {
-		// This indicates the provided buffer 'b' was too small.
-		// Decide on behavior: error, partial read (which copy does), etc.
-		// Standard io.Reader behavior suggests filling buffer and returning n, nil
-		// but signaling truncation might be useful depending on protocol?
-		// The original returned an error, keeping that behavior:
-		return n, fmt.Errorf("buffer too small: got %d, need %d", len(b), len(plaintext))
+	if c.decryptedMessageBuffer.Len() == 0 {
+		if c.msgReader == nil {
+			// This could happen if Read is called on a Conn before handshake completes
+			// or if initMsgIO failed or wasn't called.
+			return 0, errors.New("connection not fully initialized for reading (missing application msgReader)")
+		}
+		if c.readKey == nil {
+			c.logger.Error("Read attempt on unkeyed connection (readKey is nil)")
+			return 0, errors.New("read attempt on unkeyed connection: missing read key")
+		}
+
+		encryptedMsgBytes, errRead := c.msgReader.ReadMsg()
+		if errRead != nil {
+			return 0, errRead
+		}
+		defer c.msgReader.ReleaseMsg(encryptedMsgBytes)
+
+		em, errDes := deserializeEncryptedMessage(encryptedMsgBytes)
+		if errDes != nil {
+			return 0, fmt.Errorf("failed to deserialize encrypted message: %w", errDes)
+		}
+
+		plaintext, errDec := Decrypt(em, c.readKey)
+		if errDec != nil {
+			return 0, fmt.Errorf("failed to decrypt message: %w", errDec)
+		}
+		c.decryptedMessageBuffer.Reset()
+		c.decryptedMessageBuffer.Write(plaintext)
 	}
-	return n, nil
+
+	return c.decryptedMessageBuffer.Read(b)
 }
 
 func (c *Conn) Write(b []byte) (n int, err error) {
-	var msg []byte
-	if c.encKey1 != nil { // Check if keys are established
-		// Assuming Encrypt uses the keys appropriately
-		em, err := Encrypt(b, c.encKey1, c.encKey2, c.authKey)
-		if err != nil {
-			return 0, fmt.Errorf("failed to encrypt message: %w", err)
-		}
-		msg = serializeEncryptedMessage(em)
-	} else {
-		// Should not happen if handshake is always run before Read/Write outside handshake itself
-		c.logger.Warn("Write called before encryption keys established") // Added warning
-		msg = b                                                          // Or return error?
+	c.connWriteMutex.Lock()
+	defer c.connWriteMutex.Unlock()
+
+	if c.msgWriter == nil {
+		// Similar to Read, check for proper initialization
+		return 0, errors.New("connection not fully initialized for writing (missing application msgWriter)")
+	}
+	if c.writeKey == nil {
+		c.logger.Error("Write attempt on unkeyed connection (writeKey is nil)")
+		return 0, errors.New("write attempt on unkeyed connection: missing write key")
 	}
 
-	w := msgio.NewVarintWriter(c.Conn)
-	if err := w.WriteMsg(msg); err != nil {
-		return 0, fmt.Errorf("failed to write message: %w", err)
+	em, errEnc := Encrypt(b, c.writeKey)
+	if errEnc != nil {
+		return 0, fmt.Errorf("failed to encrypt message: %w", errEnc)
 	}
-	return len(b), nil // Write should return length of original data 'b' on success
+	msg := serializeEncryptedMessage(em)
+
+	if err := c.msgWriter.WriteMsg(msg); err != nil {
+		return 0, fmt.Errorf("failed to write application message: %w", err)
+	}
+	return len(b), nil
 }
 
-// Methods to satisfy sec.SecureConn interface remain unchanged structurally
+// LocalPeer returns our peer ID.
 func (c *Conn) LocalPeer() peer.ID {
 	return c.local
 }
 
+// LocalPrivateKey returns our libp2p private key.
+func (c *Conn) LocalPrivateKey() ci.PrivKey { // ci is "github.com/libp2p/go-libp2p/core/crypto"
+	return c.localPrivKey
+}
+
+// RemotePeer returns the peer ID of the remote peer.
 func (c *Conn) RemotePeer() peer.ID {
 	return c.remote
 }
 
-func (c *Conn) RemotePublicKey() ci.PubKey {
+// RemotePublicKey returns the public key of the remote peer.
+func (c *Conn) RemotePublicKey() ci.PubKey { // ci is "github.com/libp2p/go-libp2p/core/crypto"
 	return c.remotePubKey
 }
 
-// ConnState provides details about the connection security. (Implementation needed)
+// ConnState returns information about the connection state.
 func (c *Conn) ConnState() network.ConnectionState {
-	// This should reflect the actual state, e.g., negotiated protocol, keys, etc.
-	// Returning empty state for now as in original.
 	return network.ConnectionState{
-		Security: protocol.ID(ID), // Indicate the security protocol ID
+		Security: ID, // Use the constant ID ("/libp2p/xwing-dilithium-chacha/1.0.0")
 		// Potentially add other fields like Transport, StreamMultiplexer, etc. if known/relevant
+		// เช่น:
+		// Opened:      true, // Or some timestamp indicating when it was secured
+		// Multiplexer: "",   // If a stream muxer is negotiated on top
+		// Transport:   "tcp", // Or underlying transport
 	}
 }
 
 // Ensure interfaces are satisfied
 var _ sec.SecureTransport = (*Transport)(nil)
-
-// Ensure *bufferConn satisfies SecureConn if that's what is returned
-var _ sec.SecureConn = (*bufferConn)(nil)
 
 // Ensure *Conn satisfies net.Conn (implicitly done via embedding) and sec.SecureConn properties called directly on it
 var _ sec.SecureConn = (*Conn)(nil)

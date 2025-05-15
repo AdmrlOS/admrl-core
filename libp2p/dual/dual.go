@@ -3,7 +3,6 @@ package dual
 import (
 	"bytes"
 	"crypto/subtle"
-	"encoding/base64"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
@@ -46,7 +45,7 @@ func init() {
 // KeyPairFile represents the structure for storing keys
 type KeyPairFile struct {
 	ClassicPrivate   []byte
-	DilithiumPrivate [eddilithium2.PrivateKeySize]byte
+	DilithiumPrivate []byte
 }
 
 type DualPublicKey struct {
@@ -73,12 +72,14 @@ func SaveKeyPair(privKey *DualPrivateKey, filePath string) error {
 		return err
 	}
 
-	var dilithiumPriv [eddilithium2.PrivateKeySize]byte
-	privKey.DilithiumKey.Pack(&dilithiumPriv)
+	var dilithiumPrivPackedArray [eddilithium2.PrivateKeySize]byte
+	privKey.DilithiumKey.Pack(&dilithiumPrivPackedArray)
+	// Defer zeroing of the array, its contents will be copied for marshalling.
+	defer zeroByteArray(dilithiumPrivPackedArray[:])
 
 	kp := KeyPairFile{
 		ClassicPrivate:   classicPrivRaw,
-		DilithiumPrivate: dilithiumPriv,
+		DilithiumPrivate: dilithiumPrivPackedArray[:], // Store a slice of the packed key
 	}
 
 	data, err := json.Marshal(kp)
@@ -86,6 +87,8 @@ func SaveKeyPair(privKey *DualPrivateKey, filePath string) error {
 		logger.Error("Failed to marshal key pair file", zap.Error(err))
 		return err
 	}
+	// The array dilithiumPrivPackedArray will be zeroed by the defer statement
+	// after this function returns.
 
 	err = os.MkdirAll(filepath.Dir(filePath), 0700)
 	if err != nil {
@@ -98,13 +101,13 @@ func SaveKeyPair(privKey *DualPrivateKey, filePath string) error {
 }
 
 // LoadKeyPair loads a key pair from disk
-func LoadKeyPair(filepath string) (*DualPrivateKey, *DualPublicKey, error) {
+func LoadKeyPair(filePath string) (*DualPrivateKey, *DualPublicKey, error) { // filePath was filepath
 	// Use the package-level default logger for loading operation
-	defaultLogger.Info("Loading key pair", zap.String("path", filepath))
+	defaultLogger.Info("Loading key pair", zap.String("path", filePath)) // filePath was filepath
 
-	data, err := os.ReadFile(filepath)
+	data, err := os.ReadFile(filePath)
 	if err != nil {
-		defaultLogger.Error("Failed to read key file", zap.String("path", filepath), zap.Error(err))
+		defaultLogger.Error("Failed to read key file", zap.String("path", filePath), zap.Error(err)) // filePath was filepath
 		return nil, nil, err
 	}
 
@@ -113,27 +116,45 @@ func LoadKeyPair(filepath string) (*DualPrivateKey, *DualPublicKey, error) {
 		defaultLogger.Error("Failed to unmarshal key file", zap.Error(err))
 		return nil, nil, err
 	}
+	// Zero the raw data from file after unmarshalling kp
+	zeroByteArray(data)
 
 	classicPriv, err := corecrypto.UnmarshalPrivateKey(kp.ClassicPrivate)
 	if err != nil {
 		defaultLogger.Error("Failed to unmarshal classic private key", zap.Error(err))
+		// Zero potentially sensitive but malformed key data before returning
+		zeroByteArray(kp.DilithiumPrivate)
 		return nil, nil, err
 	}
 
+	if len(kp.DilithiumPrivate) != eddilithium2.PrivateKeySize {
+		err = fmt.Errorf("dilithium private key from file has incorrect size: got %d, want %d", len(kp.DilithiumPrivate), eddilithium2.PrivateKeySize)
+		defaultLogger.Error("Invalid Dilithium private key size from file", zap.Error(err), zap.Int("got", len(kp.DilithiumPrivate)), zap.Int("want", eddilithium2.PrivateKeySize))
+		// Zero potentially sensitive but malformed key data before returning
+		zeroByteArray(kp.DilithiumPrivate)
+		return nil, nil, err
+	}
+
+	var dilithiumPrivArray [eddilithium2.PrivateKeySize]byte
+	copy(dilithiumPrivArray[:], kp.DilithiumPrivate)
+	// Zero the slice from JSON (kp.DilithiumPrivate) after its contents have been copied.
+	zeroByteArray(kp.DilithiumPrivate)
+
 	var dilithiumPriv eddilithium2.PrivateKey
-	dilithiumPriv.Unpack(&kp.DilithiumPrivate)
+	dilithiumPriv.Unpack(&dilithiumPrivArray) // Pass pointer to array
+	// Zero the temporary array after unpacking
+	zeroByteArray(dilithiumPrivArray[:])
 
 	privKey := &DualPrivateKey{
 		ClassicKey:   classicPriv,
 		DilithiumKey: dilithiumPriv,
-		// Assign the default logger to the loaded key
-		logger: defaultLogger,
+		logger:       defaultLogger,
 	}
 
 	// Derive public key from private key
 	pubKey := privKey.GetPublic().(*DualPublicKey) // GetPublic will also assign the logger
 
-	defaultLogger.Info("Key pair loaded successfully", zap.String("path", filepath))
+	defaultLogger.Info("Key pair loaded successfully", zap.String("path", filePath)) // filePath was filepath
 	return privKey, pubKey, nil
 }
 
@@ -165,17 +186,31 @@ func (dp *DualPublicKey) Raw() ([]byte, error) {
 	}
 	classicRaw, err := corecrypto.MarshalPublicKey(dp.ClassicKey)
 	if err != nil {
-		// Consider adding logging here if needed
+		getLogger(dp).Error("Failed to marshal classic public key for Raw()", zap.Error(err))
 		return nil, err
 	}
-	var dilithiumRaw [eddilithium2.PublicKeySize]byte
-	dp.DilithiumKey.Pack(&dilithiumRaw)
+	var dilithiumRawBytes [eddilithium2.PublicKeySize]byte
+	dp.DilithiumKey.Pack(&dilithiumRawBytes)
 
-	// Combine keys. Original used base64 encoding within the raw bytes.
-	// Keeping this structure, assuming it's intentional.
-	enc1 := base64.StdEncoding.EncodeToString(classicRaw)
-	enc2 := base64.StdEncoding.EncodeToString(dilithiumRaw[:])
-	dp.cached = []byte(enc1 + ":" + enc2)
+	// New binary format: len(classicRaw) || classicRaw || dilithiumRaw
+	buf := new(bytes.Buffer)
+	lenBuf := make([]byte, 4) // Use 4 bytes for length prefix of classic key
+	binary.BigEndian.PutUint32(lenBuf, uint32(len(classicRaw)))
+
+	if _, err := buf.Write(lenBuf); err != nil {
+		getLogger(dp).Error("Failed to write classic key length to buffer", zap.Error(err))
+		return nil, err
+	}
+	if _, err := buf.Write(classicRaw); err != nil {
+		getLogger(dp).Error("Failed to write classic key to buffer", zap.Error(err))
+		return nil, err
+	}
+	if _, err := buf.Write(dilithiumRawBytes[:]); err != nil {
+		getLogger(dp).Error("Failed to write dilithium key to buffer", zap.Error(err))
+		return nil, err
+	}
+
+	dp.cached = buf.Bytes()
 	return dp.cached, nil
 }
 
@@ -301,16 +336,37 @@ func (dp *DualPrivateKey) Bytes() ([]byte, error) {
 func (dp *DualPrivateKey) Raw() ([]byte, error) {
 	classicRaw, err := corecrypto.MarshalPrivateKey(dp.ClassicKey)
 	if err != nil {
-		// Consider logging
+		getLogger(dp).Error("Failed to marshal classic private key for Raw()", zap.Error(err))
 		return nil, err
 	}
-	var dilithiumRaw [eddilithium2.PrivateKeySize]byte
-	dp.DilithiumKey.Pack(&dilithiumRaw)
+	var dilithiumPrivRawBytes [eddilithium2.PrivateKeySize]byte
+	dp.DilithiumKey.Pack(&dilithiumPrivRawBytes) // Pass pointer to array
 
-	// Combine keys using the same base64 encoding + separator format as public key
-	enc1 := base64.StdEncoding.EncodeToString(classicRaw)
-	enc2 := base64.StdEncoding.EncodeToString(dilithiumRaw[:])
-	return []byte(enc1 + ":" + enc2), nil
+	// New binary format: len(classicRaw) || classicRaw || dilithiumRaw
+	buf := new(bytes.Buffer)
+	lenBuf := make([]byte, 4) // Use 4 bytes for length prefix of classic key
+	binary.BigEndian.PutUint32(lenBuf, uint32(len(classicRaw)))
+
+	if _, err := buf.Write(lenBuf); err != nil {
+		getLogger(dp).Error("Failed to write classic key length to buffer", zap.Error(err))
+		zeroByteArray(dilithiumPrivRawBytes[:])
+		return nil, err
+	}
+	if _, err := buf.Write(classicRaw); err != nil {
+		getLogger(dp).Error("Failed to write classic key to buffer", zap.Error(err))
+		zeroByteArray(dilithiumPrivRawBytes[:])
+		return nil, err
+	}
+	if _, err := buf.Write(dilithiumPrivRawBytes[:]); err != nil {
+		getLogger(dp).Error("Failed to write dilithium key to buffer", zap.Error(err))
+		zeroByteArray(dilithiumPrivRawBytes[:])
+		return nil, err
+	}
+
+	// Zero the sensitive private key bytes from the temporary array after they've been copied to the buffer.
+	zeroByteArray(dilithiumPrivRawBytes[:])
+
+	return buf.Bytes(), nil
 }
 
 func (dp *DualPrivateKey) Equals(o corecrypto.Key) bool {
@@ -401,97 +457,135 @@ func getLogger(k interface{}) *zap.Logger { // Changed return type
 	return zap.NewNop()
 }
 
+// zeroByteArray fills a byte slice with zeros. Useful for clearing sensitive data.
+func zeroByteArray(b []byte) {
+	for i := range b {
+		b[i] = 0
+	}
+}
+
 func UnmarshalDualPublicKey(data []byte) (corecrypto.PubKey, error) {
-	// Use package default logger for unmarshalling process
-	defaultLogger.Debug("Unmarshalling dual public key", zap.Int("dataLen", len(data)))
+	logger := defaultLogger
+	logger.Debug("Unmarshalling dual public key (binary format)", zap.Int("dataLen", len(data)))
 
-	// Decode the base64 + separator format
-	parts := bytes.Split(data, []byte(":"))
-	if len(parts) != 2 {
-		defaultLogger.Error("Invalid dual public key format (expecting base64:base64)")
-		return nil, errors.New("invalid dual public key format")
-	}
+	const lengthPrefixSize = 4
+	const fixedKeyPartSize = eddilithium2.PublicKeySize
 
-	dec1, err := base64.StdEncoding.DecodeString(string(parts[0]))
-	if err != nil {
-		defaultLogger.Error("Failed to decode classic key part", zap.Error(err))
-		return nil, fmt.Errorf("decoding classic key part: %w", err)
-	}
+	minTotalLength := uint64(lengthPrefixSize + 0 /*minClassicKeyLen*/ + fixedKeyPartSize)
 
-	dec2, err := base64.StdEncoding.DecodeString(string(parts[1]))
-	if err != nil {
-		defaultLogger.Error("Failed to decode dilithium key part", zap.Error(err))
-		return nil, fmt.Errorf("decoding dilithium key part: %w", err)
-	}
-
-	// Unmarshal classic key
-	classicKey, err := corecrypto.UnmarshalPublicKey(dec1)
-	if err != nil {
-		defaultLogger.Error("Failed to unmarshal classic key", zap.Error(err))
-		return nil, fmt.Errorf("unmarshalling classic key: %w", err)
-	}
-
-	// Unpack Dilithium key
-	if len(dec2) != eddilithium2.PublicKeySize {
-		err = fmt.Errorf("incorrect dilithium public key size: got %d, want %d", len(dec2), eddilithium2.PublicKeySize)
-		defaultLogger.Error("Dilithium key size mismatch", zap.Error(err))
+	if uint64(len(data)) < minTotalLength {
+		err := fmt.Errorf("dual public key data too short: got %d, min expected %d", len(data), minTotalLength)
+		logger.Error("Invalid dual public key format (too short)", zap.Error(err), zap.Int("dataLen", len(data)), zap.Uint64("minExpected", minTotalLength))
 		return nil, err
 	}
-	var dilithiumKey eddilithium2.PublicKey
-	dilithiumKey.Unpack((*[eddilithium2.PublicKeySize]byte)(dec2)) // This expects a pointer to array
 
-	defaultLogger.Debug("Dual public key unmarshalled successfully")
+	classicKeyLen32 := binary.BigEndian.Uint32(data[:lengthPrefixSize])
+	classicKeyLen := uint64(classicKeyLen32)
+
+	if classicKeyLen > uint64(len(data))-lengthPrefixSize-fixedKeyPartSize {
+		err := fmt.Errorf("invalid classic key length %d: declared length too large for available data size %d (prefix %d, fixed part %d)",
+			classicKeyLen, len(data), lengthPrefixSize, fixedKeyPartSize)
+		logger.Error("Invalid classic key length in dual public key data (computed length too large for buffer)", zap.Error(err),
+			zap.Uint64("classicKeyLen", classicKeyLen), zap.Int("dataLen", len(data)),
+			zap.Int("prefixSize", lengthPrefixSize), zap.Int("fixedSize", fixedKeyPartSize))
+		return nil, err
+	}
+
+	expectedTotalLen := lengthPrefixSize + classicKeyLen + fixedKeyPartSize
+	if uint64(len(data)) != expectedTotalLen {
+		err := fmt.Errorf("dual public key data length mismatch: got %d, expected %d (for classic_len %d)",
+			len(data), expectedTotalLen, classicKeyLen)
+		logger.Error("Invalid dual public key format (overall length mismatch)", zap.Error(err),
+			zap.Int("dataLen", len(data)), zap.Uint64("expectedLen", expectedTotalLen),
+			zap.Uint64("classicKeyLen", classicKeyLen))
+		return nil, err
+	}
+
+	classicKeyBytes := data[lengthPrefixSize : lengthPrefixSize+int(classicKeyLen)]
+	dilithiumKeyBytesSlice := data[lengthPrefixSize+int(classicKeyLen):]
+
+	// Unmarshal classic key
+	classicKey, err := corecrypto.UnmarshalPublicKey(classicKeyBytes)
+	if err != nil {
+		logger.Error("Failed to unmarshal classic key part", zap.Error(err))
+		return nil, fmt.Errorf("unmarshalling classic key part: %w", err)
+	}
+
+	var dilithiumKeyArr [fixedKeyPartSize]byte // fixedKeyPartSize is eddilithium2.PublicKeySize
+	copy(dilithiumKeyArr[:], dilithiumKeyBytesSlice)
+
+	var dilithiumKey eddilithium2.PublicKey
+	dilithiumKey.Unpack(&dilithiumKeyArr) // Pass pointer to array
+	// zeroByteArray(dilithiumKeyArr[:]) // Public key material, zeroing not strictly needed.
+
+	logger.Debug("Dual public key unmarshalled successfully (binary format)")
 	return &DualPublicKey{
 		ClassicKey:   classicKey,
 		DilithiumKey: dilithiumKey,
-		logger:       defaultLogger, // Assign default logger
+		cached:       append([]byte(nil), data...),
+		logger:       logger,
 	}, nil
 }
 
 func UnmarshalDualPrivateKey(data []byte) (corecrypto.PrivKey, error) {
-	// Use package default logger for unmarshalling process
-	defaultLogger.Debug("Unmarshalling dual private key", zap.Int("dataLen", len(data)))
+	logger := defaultLogger
+	logger.Debug("Unmarshalling dual private key (binary format)", zap.Int("dataLen", len(data)))
 
-	// Decode the base64 + separator format
-	parts := bytes.Split(data, []byte(":"))
-	if len(parts) != 2 {
-		defaultLogger.Error("Invalid dual private key format (expecting base64:base64)")
-		return nil, errors.New("invalid dual private key format")
-	}
+	const lengthPrefixSize = 4
+	const fixedKeyPartSize = eddilithium2.PrivateKeySize
 
-	dec1, err := base64.StdEncoding.DecodeString(string(parts[0]))
-	if err != nil {
-		defaultLogger.Error("Failed to decode classic key part", zap.Error(err))
-		return nil, fmt.Errorf("decoding classic key part: %w", err)
-	}
+	minTotalLength := uint64(lengthPrefixSize + 0 /*minClassicKeyLen*/ + fixedKeyPartSize)
 
-	dec2, err := base64.StdEncoding.DecodeString(string(parts[1]))
-	if err != nil {
-		defaultLogger.Error("Failed to decode dilithium key part", zap.Error(err))
-		return nil, fmt.Errorf("decoding dilithium key part: %w", err)
-	}
-
-	// Unmarshal classic key
-	classicKey, err := corecrypto.UnmarshalPrivateKey(dec1)
-	if err != nil {
-		defaultLogger.Error("Failed to unmarshal classic key", zap.Error(err))
-		return nil, fmt.Errorf("unmarshalling classic key: %w", err)
-	}
-
-	// Unpack Dilithium key
-	if len(dec2) != eddilithium2.PrivateKeySize {
-		err = fmt.Errorf("incorrect dilithium private key size: got %d, want %d", len(dec2), eddilithium2.PrivateKeySize)
-		defaultLogger.Error("Dilithium key size mismatch", zap.Error(err))
+	if uint64(len(data)) < minTotalLength {
+		err := fmt.Errorf("dual private key data too short: got %d, min expected %d", len(data), minTotalLength)
+		logger.Error("Invalid dual private key format (too short)", zap.Error(err), zap.Int("dataLen", len(data)), zap.Uint64("minExpected", minTotalLength))
 		return nil, err
 	}
-	var dilithiumKey eddilithium2.PrivateKey
-	dilithiumKey.Unpack((*[eddilithium2.PrivateKeySize]byte)(dec2)) // This expects a pointer to array
 
-	defaultLogger.Debug("Dual private key unmarshalled successfully")
+	classicKeyLen32 := binary.BigEndian.Uint32(data[:lengthPrefixSize])
+	classicKeyLen := uint64(classicKeyLen32)
+
+	if classicKeyLen > uint64(len(data))-lengthPrefixSize-fixedKeyPartSize {
+		err := fmt.Errorf("invalid classic key length %d: declared length too large for available data size %d (prefix %d, fixed part %d)",
+			classicKeyLen, len(data), lengthPrefixSize, fixedKeyPartSize)
+		logger.Error("Invalid classic key length in dual private key data (computed length too large for buffer)", zap.Error(err),
+			zap.Uint64("classicKeyLen", classicKeyLen), zap.Int("dataLen", len(data)),
+			zap.Int("prefixSize", lengthPrefixSize), zap.Int("fixedSize", fixedKeyPartSize))
+		return nil, err
+	}
+
+	expectedTotalLen := lengthPrefixSize + classicKeyLen + fixedKeyPartSize
+	if uint64(len(data)) != expectedTotalLen {
+		err := fmt.Errorf("dual private key data length mismatch: got %d, expected %d (for classic_len %d)",
+			len(data), expectedTotalLen, classicKeyLen)
+		logger.Error("Invalid dual private key format (overall length mismatch)", zap.Error(err),
+			zap.Int("dataLen", len(data)), zap.Uint64("expectedLen", expectedTotalLen),
+			zap.Uint64("classicKeyLen", classicKeyLen))
+		return nil, err
+	}
+
+	classicKeyBytes := data[lengthPrefixSize : lengthPrefixSize+int(classicKeyLen)]
+	dilithiumKeyBytesSlice := data[lengthPrefixSize+int(classicKeyLen):]
+
+	// Unmarshal classic key
+	classicKey, err := corecrypto.UnmarshalPrivateKey(classicKeyBytes)
+	if err != nil {
+		logger.Error("Failed to unmarshal classic key part", zap.Error(err))
+		return nil, fmt.Errorf("unmarshalling classic key part: %w", err)
+	}
+
+	var dilithiumKeyArr [fixedKeyPartSize]byte // fixedKeyPartSize is eddilithium2.PrivateKeySize
+	copy(dilithiumKeyArr[:], dilithiumKeyBytesSlice)
+
+	var dilithiumKey eddilithium2.PrivateKey
+	dilithiumKey.Unpack(&dilithiumKeyArr) // Pass pointer to array
+	zeroByteArray(dilithiumKeyArr[:])     // Zero the temporary array holding private key material.
+
+	logger.Debug("Dual private key unmarshalled successfully (binary format)")
 	return &DualPrivateKey{
 		ClassicKey:   classicKey,
 		DilithiumKey: dilithiumKey,
-		logger:       defaultLogger, // Assign default logger
+		logger:       logger,
 	}, nil
 }
 

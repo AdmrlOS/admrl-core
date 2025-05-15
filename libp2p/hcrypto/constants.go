@@ -3,11 +3,11 @@ package hcrypto
 // Protocol and message constants.
 const (
 	// Protocol multi-stream identifier.
-	ID = "/b64sec/1.0.0"
+	ID = "/libp2p/xwing-dilithium-chacha/1.0.0"
 
 	// Framing sizes.
-	maxMessageSize   = 1 << 18 // for handshake framing
-	maxBufferedBytes = 1 << 20 // maximum of 1MB internal buffering
+	maxHandshakeMessageSize = 1 << 18 // for handshake framing
+	maxBufferedBytes        = 1 << 20 // maximum of 1MB internal buffering
 
 	// AEAD encryption parameters.
 	NonceSize      = 12
@@ -16,4 +16,8 @@ const (
 
 	// For symmetric key derivation: each derived key is 32 bytes.
 	FinalKeySize = 32
+
+	// Key confirmation messages
+	KeyConfirmationClientFinished = "hcrypto_client_finished_v1"
+	KeyConfirmationServerFinished = "hcrypto_server_finished_v1"
 )

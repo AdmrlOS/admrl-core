@@ -2,18 +2,15 @@ package hcrypto
 
 import (
 	"bytes"
-	"crypto/hmac"
 	"crypto/rand"
-	"crypto/subtle"
 	"encoding/binary"
 	"errors"
-	"io"
+	"fmt"
 	"runtime"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/crypto/chacha20poly1305"
-	"golang.org/x/crypto/hkdf"
-	"golang.org/x/crypto/sha3"
 )
 
 // EncryptedMessage holds the output of Encrypt.
@@ -37,98 +34,99 @@ func serializeEncryptedMessage(em *EncryptedMessage) []byte {
 
 // deserializeEncryptedMessage parses an EncryptedMessage from bytes.
 func deserializeEncryptedMessage(data []byte) (*EncryptedMessage, error) {
-	if len(data) < NonceSize+4+TagSize {
-		return nil, errors.New("encrypted message too short")
+	if len(data) < NonceSize+4 { // Minimum for Nonce and length field
+		return nil, errors.New("encrypted message too short for nonce and length")
 	}
+
 	nonce := data[:NonceSize]
-	ctLen := binary.BigEndian.Uint32(data[NonceSize : NonceSize+4])
-	expected := NonceSize + 4 + int(ctLen) + TagSize
-	if len(data) != expected {
-		return nil, errors.New("invalid encrypted message length")
+	ctLen32 := binary.BigEndian.Uint32(data[NonceSize : NonceSize+4])
+
+	if ctLen32 > MaxMessageSize {
+		return nil, fmt.Errorf("declared ciphertext length (%d) exceeds maximum message size (%d)", ctLen32, MaxMessageSize)
 	}
-	ciphertext := data[NonceSize+4 : NonceSize+4+int(ctLen)]
-	tag := data[NonceSize+4+int(ctLen):]
+	ctLen := int(ctLen32)
+
+	// Expected total length includes Nonce, 4-byte length, ciphertext, and Tag
+	expectedTotalLen := NonceSize + 4 + ctLen + TagSize
+	if len(data) != expectedTotalLen {
+		return nil, fmt.Errorf("encrypted message length mismatch: received %d bytes, expected %d (Nonce:%d + LenField:4 + Ciphertext:%d + Tag:%d)",
+			len(data), expectedTotalLen, NonceSize, ctLen, TagSize)
+	}
+
+	ciphertextStart := NonceSize + 4
+	ciphertextEnd := ciphertextStart + ctLen
+	ciphertext := data[ciphertextStart:ciphertextEnd]
+	tag := data[ciphertextEnd:] // This will be data[expectedTotalLen-TagSize : expectedTotalLen]
+
+	// Tag length is implicitly checked by len(data) == expectedTotalLen,
+	// but an explicit check can be clearer if TagSize is variable (not here)
+	// if len(tag) != TagSize {
+	//	 return nil, errors.New("malformed encrypted message: incorrect tag length")
+	// }
+
 	return &EncryptedMessage{Nonce: nonce, Ciphertext: ciphertext, Tag: tag}, nil
 }
 
-// Encrypt encrypts a message using two layers of ChaCha20Poly1305 AEAD plus HMAC.
-func Encrypt(message []byte, encKey1, encKey2, authKey *SecretKey) (*EncryptedMessage, error) {
+// Encrypt encrypts a message using a single layer of ChaCha20Poly1305 AEAD.
+func Encrypt(message []byte, encKey1 *SecretKey) (*EncryptedMessage, error) {
+	// encKey2 and authKey are no longer used by this function, but kept in signature for API compatibility
+	// with Conn struct for now. They will be ignored.
 	if len(message) > MaxMessageSize {
 		return nil, errors.New("message exceeds maximum size")
 	}
-	if err := encKey1.Use(); err != nil {
+	if err := encKey1.Use(); err != nil { // Only encKey1 is used for the AEAD
 		return nil, err
 	}
-	if err := encKey2.Use(); err != nil {
-		return nil, err
-	}
-	if err := authKey.Use(); err != nil {
-		return nil, err
-	}
+
 	nonce := make([]byte, NonceSize)
 	if _, err := rand.Read(nonce); err != nil {
 		return nil, err
 	}
-	cipher1, err := chacha20poly1305.New(encKey1.Value)
+
+	cipher, err := chacha20poly1305.New(encKey1.Value)
 	if err != nil {
 		return nil, err
 	}
-	intermediate := cipher1.Seal(nil, nonce, message, nil)
-	cipher2, err := chacha20poly1305.New(encKey2.Value)
-	if err != nil {
-		return nil, err
+
+	// AEAD.Seal appends ciphertext then tag.
+	// If dst is nil, it allocates.
+	// sealedData = actual_ciphertext || tag
+	sealedData := cipher.Seal(nil, nonce, message, nil)
+
+	// Split sealedData into actual ciphertext and tag for the EncryptedMessage struct.
+	// chacha20poly1305.TagSize is 16, which should match constants.TagSize
+	if len(sealedData) < TagSize {
+		// This should not happen if Seal succeeds and message is not excessively large
+		// leading to an unexpected output from Seal, or if TagSize is misconfigured.
+		return nil, errors.New("sealed data too short to contain tag")
 	}
-	nonce2 := make([]byte, NonceSize)
-	h := hkdf.New(sha3.New256, nonce, nil, []byte("NONCE2"))
-	if _, err := io.ReadFull(h, nonce2); err != nil {
-		return nil, err
-	}
-	ciphertext := cipher2.Seal(nil, nonce2, intermediate, nil)
-	mac := hmac.New(sha3.New256, authKey.Value)
-	mac.Write(nonce)
-	mac.Write(ciphertext)
-	tag := mac.Sum(nil)[:TagSize]
-	return &EncryptedMessage{Nonce: nonce, Ciphertext: ciphertext, Tag: tag}, nil
+	actualCiphertext := sealedData[:len(sealedData)-TagSize]
+	tag := sealedData[len(sealedData)-TagSize:]
+
+	return &EncryptedMessage{Nonce: nonce, Ciphertext: actualCiphertext, Tag: tag}, nil
 }
 
-// Decrypt decrypts an EncryptedMessage.
-func Decrypt(em *EncryptedMessage, encKey1, encKey2, authKey *SecretKey) ([]byte, error) {
-	if err := encKey1.Use(); err != nil {
+// Decrypt decrypts an EncryptedMessage encrypted with a single ChaCha20Poly1305 layer.
+func Decrypt(em *EncryptedMessage, encKey1 *SecretKey) ([]byte, error) {
+	// encKey2 and authKey are no longer used by this function, but kept in signature for API compatibility.
+	if err := encKey1.Use(); err != nil { // Only encKey1 is used for the AEAD
 		return nil, err
 	}
-	if err := encKey2.Use(); err != nil {
-		return nil, err
-	}
-	if err := authKey.Use(); err != nil {
-		return nil, err
-	}
-	mac := hmac.New(sha3.New256, authKey.Value)
-	mac.Write(em.Nonce)
-	mac.Write(em.Ciphertext)
-	expectedTag := mac.Sum(nil)[:TagSize]
-	if subtle.ConstantTimeCompare(em.Tag, expectedTag) != 1 {
-		return nil, errors.New("decryption failed: authentication tag mismatch")
-	}
-	nonce2 := make([]byte, NonceSize)
-	hk := hkdf.New(sha3.New256, em.Nonce, nil, []byte("NONCE2"))
-	if _, err := io.ReadFull(hk, nonce2); err != nil {
-		return nil, err
-	}
-	cipher2, err := chacha20poly1305.New(encKey2.Value)
+
+	cipher, err := chacha20poly1305.New(encKey1.Value)
 	if err != nil {
 		return nil, err
 	}
-	intermediate, err := cipher2.Open(nil, nonce2, em.Ciphertext, nil)
+
+	// Reconstruct the combined ciphertext+tag slice for AEAD.Open
+	combinedCiphertextAndTag := make([]byte, 0, len(em.Ciphertext)+len(em.Tag))
+	combinedCiphertextAndTag = append(combinedCiphertextAndTag, em.Ciphertext...)
+	combinedCiphertextAndTag = append(combinedCiphertextAndTag, em.Tag...)
+
+	plaintext, err := cipher.Open(nil, em.Nonce, combinedCiphertextAndTag, nil)
 	if err != nil {
-		return nil, errors.New("decryption failed: second layer decryption")
-	}
-	cipher1, err := chacha20poly1305.New(encKey1.Value)
-	if err != nil {
-		return nil, err
-	}
-	plaintext, err := cipher1.Open(nil, em.Nonce, intermediate, nil)
-	if err != nil {
-		return nil, errors.New("decryption failed: first layer decryption")
+		// Error from Open is typically an authentication failure.
+		return nil, errors.New("decryption failed: AEAD authentication error")
 	}
 	return plaintext, nil
 }
@@ -143,13 +141,15 @@ type SecretKey struct {
 // NewSecretKey returns a new SecretKey.
 func NewSecretKey(value []byte) *SecretKey {
 	sk := &SecretKey{
-		Value:   value,
+		Value:   make([]byte, len(value)), // Create a copy
 		created: time.Now().Unix(),
 		used:    0,
 	}
+	copy(sk.Value, value) // Copy the content
+
 	runtime.SetFinalizer(sk, func(sk *SecretKey) {
 		if sk.Value != nil {
-			secureZero(sk.Value)
+			secureZero(sk.Value) // secureZero should be in utils.go
 		}
 	})
 	return sk
@@ -158,13 +158,13 @@ func NewSecretKey(value []byte) *SecretKey {
 // Use increments the usage counter, failing if limits are exceeded.
 func (sk *SecretKey) Use() error {
 	const MaxKeyAge = 24 * time.Hour
-	const MaxKeyUses = 1000
+	const MaxKeyUses = 50000
 	if time.Since(time.Unix(sk.created, 0)) > MaxKeyAge {
 		return errors.New("key expired")
 	}
-	// (Atomic increment omitted for brevity.)
-	sk.used++
-	if sk.used > MaxKeyUses {
+	newUsed := atomic.AddUint32(&sk.used, 1)
+	if newUsed > MaxKeyUses {
+		// Consider strategy if key is overused (e.g., decrement for future checks or just fail)
 		return errors.New("key usage limit exceeded")
 	}
 	return nil
