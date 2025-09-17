@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"hash"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cloudflare/circl/kem/xwing"
@@ -28,7 +30,7 @@ import (
 type Transport struct {
 	id     peer.ID
 	key    ci.PrivKey
-	logger *zap.Logger // Changed type to *zap.Logger
+	logger *zap.Logger
 }
 
 // TransportOpt is a function that configures a Transport
@@ -54,7 +56,7 @@ func New(privKey ci.PrivKey, opts ...TransportOpt) *Transport {
 	t := &Transport{
 		id:     id,
 		key:    privKey,
-		logger: zap.NewNop(), // Changed default logger to zap.NewNop()
+		logger: zap.NewNop(),
 	}
 	// Apply options
 	for _, opt := range opts {
@@ -80,6 +82,8 @@ func (t *Transport) SecureInbound(ctx context.Context, insecure net.Conn, p peer
 		localPrivKey: t.key,
 		isClient:     false,
 		logger:       t.logger,
+		// Initialize atomic counter for writes
+		writeCounter: atomic.Uint64{},
 	}
 	t.logger.Debug("Running handshake for inbound connection")
 
@@ -111,6 +115,8 @@ func (t *Transport) SecureOutbound(ctx context.Context, insecure net.Conn, p pee
 		localPrivKey: t.key,
 		isClient:     true,
 		logger:       t.logger,
+		// Initialize atomic counter for writes
+		writeCounter: atomic.Uint64{},
 	}
 	t.logger.Debug("Running handshake for outbound connection", zap.Stringer("targetPeer", p))
 
@@ -151,6 +157,11 @@ type Conn struct {
 	connReadMutex             sync.Mutex
 	connWriteMutex            sync.Mutex
 	transcriptHasher          hash.Hash
+
+	// For anti-replay protection.
+	writeCounter       atomic.Uint64
+	readHighestCounter uint64
+	readReplayWindow   uint64 // as a bitmap
 }
 
 // Close ensures underlying connection and message readers/writers are closed.
@@ -174,6 +185,7 @@ func (c *Conn) runHandshakeSync(ctx context.Context) error {
 	hsReader := msgio.NewVarintReaderSize(c.Conn, maxHandshakeMessageSize)
 
 	c.transcriptHasher = sha3.New256()
+	c.transcriptHasher.Write([]byte(ID)) // Bind protocol ID to transcript
 	c.logger.Debug("Starting optimized handshake process")
 
 	var localNonce, remoteNonce []byte
@@ -347,7 +359,11 @@ func (c *Conn) runHandshakeSync(ctx context.Context) error {
 		c.logger.Info("Client: Symmetric keys derived")
 
 		// Encrypt ClientFinished
-		encClientFinishedMsg, err := Encrypt([]byte(KeyConfirmationClientFinished), c.writeKey)
+		handshakeNonce := make([]byte, NonceSize)
+		if _, err := rand.Read(handshakeNonce); err != nil {
+			return fmt.Errorf("client: generating nonce for finished message: %w", err)
+		}
+		encClientFinishedMsg, err := Encrypt([]byte(KeyConfirmationClientFinished), c.writeKey, handshakeNonce)
 		if err != nil {
 			return fmt.Errorf("client: encrypting finished message: %w", err)
 		}
@@ -535,6 +551,7 @@ func (c *Conn) runHandshakeSync(ctx context.Context) error {
 		}
 		skXWingEphBytes := make([]byte, xwing.PrivateKeySize)
 		skXWingEph.Pack(skXWingEphBytes)
+		skXWingEph = nil // The object's contents are packed; dereference the object now.
 		sharedKeyFromKEM = xwing.Decapsulate(clientKEMCiphertext, skXWingEphBytes)
 		secureZero(skXWingEphBytes) // Crucial: Zero the packed private key bytes
 
@@ -568,7 +585,11 @@ func (c *Conn) runHandshakeSync(ctx context.Context) error {
 
 		// Flight 4: Server -> Client (Send EncServerFinished)
 		c.logger.Debug("Server: Preparing Flight 4 (EncServerFinished)")
-		encServerFinishedMsg, err := Encrypt([]byte(KeyConfirmationServerFinished), c.writeKey)
+		handshakeNonce := make([]byte, NonceSize)
+		if _, err := rand.Read(handshakeNonce); err != nil {
+			return fmt.Errorf("server: generating nonce for finished message: %w", err)
+		}
+		encServerFinishedMsg, err := Encrypt([]byte(KeyConfirmationServerFinished), c.writeKey, handshakeNonce)
 		if err != nil {
 			return fmt.Errorf("server: encrypting server finished: %w", err)
 		}
@@ -582,6 +603,11 @@ func (c *Conn) runHandshakeSync(ctx context.Context) error {
 
 	// If we reached here, handshake is successful.
 	// Set up persistent msgio Reader/Writer for application data.
+
+	// Counter for anti-replay needs to start at 0.
+	// We increment it before using, so the first counter used will be 0.
+	c.writeCounter.Store(0)
+
 	if msgErr := c.initMsgIO(); msgErr != nil {
 		return fmt.Errorf("failed to initialize message I/O: %w", msgErr)
 	}
@@ -618,9 +644,45 @@ func makeExchangeMessage(pubkey ci.PubKey) (*pb.Exchange, error) {
 	}, nil
 }
 
-// The Read and Write methods below provide transparent encryption/decryption
-// using the established symmetric keys.
-// (Ensure Conn.Write has the connWriteMutex.Lock/Unlock as previously suggested)
+// checkNonce validates the incoming nonce against a sliding window to prevent replays.
+// This MUST be called within a lock (e.g., c.connReadMutex).
+func (c *Conn) checkNonce(nonce []byte) error {
+	const windowSize = 64
+	if len(nonce) != NonceSize {
+		return fmt.Errorf("invalid nonce size for replay check: %d", len(nonce))
+	}
+	// The nonce has 4 zero bytes followed by a 64-bit counter.
+	counter := binary.BigEndian.Uint64(nonce[4:])
+
+	if counter > c.readHighestCounter {
+		// This is a new message with a higher counter.
+		diff := counter - c.readHighestCounter
+		if diff >= windowSize {
+			// The jump is too large, reset the window.
+			c.readReplayWindow = 1
+		} else {
+			c.readReplayWindow <<= diff
+			c.readReplayWindow |= 1
+		}
+		c.readHighestCounter = counter
+		return nil
+	}
+
+	// This is an older message, check if it's a replay or too old.
+	diff := c.readHighestCounter - counter
+	if diff >= windowSize {
+		return fmt.Errorf("old message received: counter %d outside window (highest: %d)", counter, c.readHighestCounter)
+	}
+
+	mask := uint64(1) << diff
+	if (c.readReplayWindow & mask) != 0 {
+		return fmt.Errorf("replayed message received: counter %d", counter)
+	}
+
+	// Mark as seen
+	c.readReplayWindow |= mask
+	return nil
+}
 func (c *Conn) Read(b []byte) (n int, err error) {
 	c.connReadMutex.Lock()
 	defer c.connReadMutex.Unlock()
@@ -651,6 +713,14 @@ func (c *Conn) Read(b []byte) (n int, err error) {
 			return 0, fmt.Errorf("failed to deserialize encrypted message: %w", errDes)
 		}
 
+		// Anti-replay check using a sliding window.
+		// Note: handshake 'finished' messages use random nonces and are handled
+		// before this Read method is used for application data. Handshake
+		// messages don't use this `Read` function.
+		if err := c.checkNonce(em.Nonce); err != nil {
+			return 0, err
+		}
+
 		plaintext, errDec := Decrypt(em, c.readKey)
 		if errDec != nil {
 			return 0, fmt.Errorf("failed to decrypt message: %w", errDec)
@@ -675,7 +745,11 @@ func (c *Conn) Write(b []byte) (n int, err error) {
 		return 0, errors.New("write attempt on unkeyed connection: missing write key")
 	}
 
-	em, errEnc := Encrypt(b, c.writeKey)
+	// Anti-replay: use a monotonic counter for the nonce.
+	counter := c.writeCounter.Add(1) - 1 // Get-and-increment, starts at 0.
+	nonce := make([]byte, NonceSize)
+	binary.BigEndian.PutUint64(nonce[4:], counter) // Use last 8 bytes for counter, first 4 are 0.
+	em, errEnc := Encrypt(b, c.writeKey, nonce)
 	if errEnc != nil {
 		return 0, fmt.Errorf("failed to encrypt message: %w", errEnc)
 	}
@@ -715,7 +789,7 @@ func (c *Conn) ConnState() network.ConnectionState {
 		// เช่น:
 		// Opened:      true, // Or some timestamp indicating when it was secured
 		// Multiplexer: "",   // If a stream muxer is negotiated on top
-		// Transport:   "tcp", // Or underlying transport
+		// Transport: "tcp", // Or underlying transport
 	}
 }
 

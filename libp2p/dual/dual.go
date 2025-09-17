@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 
 	"github.com/cloudflare/circl/sign/eddilithium2"
 	corecrypto "github.com/libp2p/go-libp2p/core/crypto"
@@ -161,7 +162,7 @@ func LoadKeyPair(filePath string) (*DualPrivateKey, *DualPublicKey, error) { // 
 // WithLogger sets a custom logger on a DualPublicKey.
 // Note: Value receiver means this modifies a copy unless used carefully.
 // Kept value receiver as per "don't change other code" constraint.
-func (dp DualPublicKey) WithLogger(logger *zap.Logger) DualPublicKey { // Changed param type
+func (dp *DualPublicKey) WithLogger(logger *zap.Logger) *DualPublicKey {
 	if logger != nil {
 		dp.logger = logger
 	} else {
@@ -291,12 +292,13 @@ func encodeDualSignature(sig1, sig2 []byte) []byte {
 }
 
 func decodeDualSignature(sig []byte) (sig1, sig2 []byte, err error) {
+	const maxClassicSigLen = 1024 // A reasonable upper bound for classic signatures
 	if len(sig) < 4 {
 		return nil, nil, errors.New("signature too short to contain length prefix")
 	}
 	sig1Len := int(binary.BigEndian.Uint32(sig[:4]))
-	if sig1Len < 0 { // Check for potential overflow or invalid length
-		return nil, nil, errors.New("invalid signature 1 length")
+	if sig1Len < 0 || sig1Len > maxClassicSigLen { // Check for invalid length or excessive length
+		return nil, nil, fmt.Errorf("invalid signature 1 length: %d", sig1Len)
 	}
 	expectedTotalLen := 4 + sig1Len
 	if len(sig) < expectedTotalLen {
@@ -316,7 +318,7 @@ func decodeDualSignature(sig []byte) (sig1, sig2 []byte, err error) {
 // WithLogger sets a custom logger on a DualPrivateKey.
 // Note: Value receiver means this modifies a copy unless used carefully.
 // Kept value receiver as per "don't change other code" constraint.
-func (dp DualPrivateKey) WithLogger(logger *zap.Logger) DualPrivateKey { // Changed param type
+func (dp *DualPrivateKey) WithLogger(logger *zap.Logger) *DualPrivateKey {
 	if logger != nil {
 		dp.logger = logger
 	} else {
@@ -458,10 +460,14 @@ func getLogger(k interface{}) *zap.Logger { // Changed return type
 }
 
 // zeroByteArray fills a byte slice with zeros. Useful for clearing sensitive data.
+// It includes runtime.KeepAlive to prevent the compiler from optimizing away
+// the zeroing operation. This is based on hcrypto.secureZero to avoid
+// potential import cycles.
 func zeroByteArray(b []byte) {
 	for i := range b {
 		b[i] = 0
 	}
+	runtime.KeepAlive(b)
 }
 
 func UnmarshalDualPublicKey(data []byte) (corecrypto.PubKey, error) {

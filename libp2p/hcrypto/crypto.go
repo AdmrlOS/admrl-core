@@ -2,7 +2,6 @@ package hcrypto
 
 import (
 	"bytes"
-	"crypto/rand"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -68,18 +67,16 @@ func deserializeEncryptedMessage(data []byte) (*EncryptedMessage, error) {
 }
 
 // Encrypt encrypts a message using a single layer of ChaCha20Poly1305 AEAD.
-func Encrypt(message []byte, encKey1 *SecretKey) (*EncryptedMessage, error) {
-	// encKey2 and authKey are no longer used by this function, but kept in signature for API compatibility
-	// with Conn struct for now. They will be ignored.
+// The nonce must be unique for each call with the same key.
+func Encrypt(message []byte, encKey1 *SecretKey, nonce []byte) (*EncryptedMessage, error) {
+	// encKey2 and authKey are no longer used by this function, and are ignored.
 	if len(message) > MaxMessageSize {
 		return nil, errors.New("message exceeds maximum size")
 	}
-	if err := encKey1.Use(); err != nil { // Only encKey1 is used for the AEAD
-		return nil, err
+	if len(nonce) != NonceSize {
+		return nil, fmt.Errorf("invalid nonce size: got %d, want %d", len(nonce), NonceSize)
 	}
-
-	nonce := make([]byte, NonceSize)
-	if _, err := rand.Read(nonce); err != nil {
+	if err := encKey1.Use(); err != nil { // Only encKey1 is used for the AEAD
 		return nil, err
 	}
 
@@ -158,7 +155,7 @@ func NewSecretKey(value []byte) *SecretKey {
 // Use increments the usage counter, failing if limits are exceeded.
 func (sk *SecretKey) Use() error {
 	const MaxKeyAge = 24 * time.Hour
-	const MaxKeyUses = 50000
+	const MaxKeyUses = 50000 // Connections that exceed this limit will fail and must be re-established or rekeyed.
 	if time.Since(time.Unix(sk.created, 0)) > MaxKeyAge {
 		return errors.New("key expired")
 	}

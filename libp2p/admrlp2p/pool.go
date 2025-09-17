@@ -8,6 +8,8 @@ import (
 	"sync"
 	"time"
 
+	"slices"
+
 	"github.com/libp2p/go-libp2p/core/host"
 	"go.uber.org/zap"
 )
@@ -383,7 +385,7 @@ func (p *Pool) rebalanceOnce(ctx context.Context) error {
 
 	// copy old active set
 	p.mu.RLock()
-	oldActive := append([]*RelayManager(nil), p.active...)
+	oldActive := slices.Clone(p.active)
 	p.mu.RUnlock()
 
 	// 2) if any active is currently disconnected → force swap
@@ -441,7 +443,7 @@ func (p *Pool) rebalanceOnce(ctx context.Context) error {
 
 	// 5) perform the swap (same as before)
 	best := make([]*RelayManager, p.keep)
-	for i := 0; i < p.keep; i++ {
+	for i := range p.keep {
 		best[i] = scoredList[i].rm
 	}
 
@@ -472,13 +474,7 @@ func (p *Pool) rebalanceOnce(ctx context.Context) error {
 func difference(a, b []*RelayManager) []*RelayManager {
 	var out []*RelayManager
 	for _, x := range a {
-		found := false
-		for _, y := range b {
-			if x == y {
-				found = true
-				break
-			}
-		}
+		found := slices.Contains(b, x)
 		if !found {
 			out = append(out, x)
 		}
