@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/binary"
+	"encoding/gob"
 	"errors"
 	"fmt"
 	"hash"
@@ -19,12 +20,17 @@ import (
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/libp2p/go-libp2p/core/protocol"
 	"github.com/libp2p/go-libp2p/core/sec"
-	pb "github.com/libp2p/go-libp2p/core/sec/insecure/pb"
 	"github.com/libp2p/go-msgio"
 	"go.uber.org/zap"
 	"golang.org/x/crypto/sha3"
-	"google.golang.org/protobuf/proto"
 )
+
+// exchangeMessage is used to exchange public keys and peer IDs during the handshake.
+// It replaces the protobuf `pb.Exchange` message using gob encoding for simplicity and to remove protobuf dependency.
+type exchangeMessage struct {
+	Id     []byte
+	Pubkey []byte
+}
 
 // Transport implements sec.SecureTransport.
 type Transport struct {
@@ -222,10 +228,11 @@ func (c *Conn) runHandshakeSync(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("client: creating local exchange message: %w", err)
 		}
-		localIDBytes, err = proto.Marshal(localIDExchangeMsg)
-		if err != nil {
-			return fmt.Errorf("client: marshalling local exchange message: %w", err)
+		var localIDBuf bytes.Buffer
+		if err := gob.NewEncoder(&localIDBuf).Encode(localIDExchangeMsg); err != nil {
+			return fmt.Errorf("client: gob-encoding local exchange message: %w", err)
 		}
+		localIDBytes = localIDBuf.Bytes()
 
 		c.logger.Debug("Client: Sending Nonce_C and ID_C_bytes")
 		if err := hsWriter.WriteMsg(localNonce); err != nil {
@@ -283,11 +290,12 @@ func (c *Conn) runHandshakeSync(ctx context.Context) error {
 		c.logger.Debug("Client: Received all messages from Server's Flight 2")
 
 		// Process Server's messages from Flight 2
-		remoteExchangeMsgS := new(pb.Exchange)
-		if err := proto.Unmarshal(remoteIDBytes, remoteExchangeMsgS); err != nil {
+		remoteExchangeMsgS := new(exchangeMessage)
+		idBuf := bytes.NewBuffer(remoteIDBytes)
+		if err := gob.NewDecoder(idBuf).Decode(remoteExchangeMsgS); err != nil {
 			return fmt.Errorf("client: unmarshalling server's exchange message: %w", err)
 		}
-		c.remotePubKey, err = ci.PublicKeyFromProto(remoteExchangeMsgS.Pubkey)
+		c.remotePubKey, err = ci.UnmarshalPublicKey(remoteExchangeMsgS.Pubkey)
 		if err != nil {
 			return fmt.Errorf("client: parsing server's public key: %w", err)
 		}
@@ -428,11 +436,12 @@ func (c *Conn) runHandshakeSync(ctx context.Context) error {
 		c.transcriptHasher.Write(remoteIDBytes) // ID_C_bytes
 
 		// Process Client's ID
-		remoteExchangeMsgC := new(pb.Exchange)
-		if err := proto.Unmarshal(remoteIDBytes, remoteExchangeMsgC); err != nil {
+		remoteExchangeMsgC := new(exchangeMessage)
+		idBuf := bytes.NewBuffer(remoteIDBytes)
+		if err := gob.NewDecoder(idBuf).Decode(remoteExchangeMsgC); err != nil {
 			return fmt.Errorf("server: unmarshalling client's exchange message: %w", err)
 		}
-		c.remotePubKey, err = ci.PublicKeyFromProto(remoteExchangeMsgC.Pubkey)
+		c.remotePubKey, err = ci.UnmarshalPublicKey(remoteExchangeMsgC.Pubkey)
 		if err != nil {
 			return fmt.Errorf("server: parsing client's public key: %w", err)
 		}
@@ -456,10 +465,11 @@ func (c *Conn) runHandshakeSync(ctx context.Context) error {
 		if err != nil {
 			return fmt.Errorf("server: creating local exchange message: %w", err)
 		}
-		localIDBytes, err = proto.Marshal(localIDExchangeMsg)
-		if err != nil {
-			return fmt.Errorf("server: marshalling local exchange message: %w", err)
+		var localIDBuf bytes.Buffer
+		if err := gob.NewEncoder(&localIDBuf).Encode(localIDExchangeMsg); err != nil {
+			return fmt.Errorf("server: gob-encoding local exchange message: %w", err)
 		}
+		localIDBytes = localIDBuf.Bytes()
 
 		// Create Sig_S (server's sig over its ID_S_bytes || Nonce_C)
 		serverDataToSign := append(append([]byte{}, localIDBytes...), remoteNonce...)
@@ -628,19 +638,19 @@ func (c *Conn) initMsgIO() error {
 	return nil
 }
 
-// makeExchangeMessage remains unchanged
-func makeExchangeMessage(pubkey ci.PubKey) (*pb.Exchange, error) {
-	keyMsg, err := ci.PublicKeyToProto(pubkey)
+// makeExchangeMessage creates the structure used for exchanging identity information.
+func makeExchangeMessage(pubkey ci.PubKey) (*exchangeMessage, error) {
+	marshaledPubkey, err := ci.MarshalPublicKey(pubkey)
 	if err != nil {
-		return nil, fmt.Errorf("failed to convert public key to proto: %w", err)
+		return nil, fmt.Errorf("failed to marshal public key: %w", err)
 	}
 	id, err := peer.IDFromPublicKey(pubkey)
 	if err != nil {
 		return nil, fmt.Errorf("failed to derive peer ID from public key: %w", err)
 	}
-	return &pb.Exchange{
+	return &exchangeMessage{
 		Id:     []byte(id),
-		Pubkey: keyMsg,
+		Pubkey: marshaledPubkey,
 	}, nil
 }
 
