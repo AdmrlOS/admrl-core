@@ -14,10 +14,6 @@ import (
 	"github.com/qdynamicsco/admrl-core/logger"
 )
 
-// AppLogicSetup defines the function signature for setting up application-specific logic
-// on a backend node. It receives the p2pHost, RedisManager, and region.
-type AppLogicSetup func(p2pHost host.Host, redisManager *redis.RedisManager, region string)
-
 // --- Backend Node Runner ---
 
 // RunBackendNode executes the main logic for a backend node.
@@ -27,7 +23,7 @@ type AppLogicSetup func(p2pHost host.Host, redisManager *redis.RedisManager, reg
 // redisManager: For self-registration.
 // region: The region this backend operates in.
 // setupAppLogic: A function to set up application-specific stream handlers and logic.
-func RunBackendNode(ctx context.Context, hostForRegistration host.Host, p2pHost host.Host, relaysToUseStatic []peer.AddrInfo, redisManager *redis.RedisManager, region string, setupAppLogic AppLogicSetup) error {
+func RunBackendNode(ctx context.Context, hostForRegistration host.Host, p2pHost host.Host, relaysToUseStatic []peer.AddrInfo, redisManager *redis.RedisManager, region string) error {
 	logger.Info("[BackendNode] Starting", "id", p2pHost.ID(), "region", region)
 
 	// --- DYNAMIC RELAY DISCOVERY ---
@@ -97,11 +93,6 @@ func RunBackendNode(ctx context.Context, hostForRegistration host.Host, p2pHost 
 		// Start a goroutine to periodically refresh the relay list from Redis.
 		go manageRelayUpdates(ctx, redisManager, relayMgr, region)
 		defer relayMgr.Stop()
-	}
-
-	// Set up application logic using the provided function.
-	if setupAppLogic != nil {
-		setupAppLogic(p2pHost, redisManager, region)
 	}
 
 	logger.Info("[BackendNode] Setup complete. Waiting for activity or shutdown signal.")

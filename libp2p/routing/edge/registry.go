@@ -357,53 +357,94 @@ func (aer *AdmiralEdgeRegistry) selectPeerToPing(
 	return nil, false // Should not happen if candidates is not empty
 }
 
-// GetBackendStream now reuses a preferred backend connection to speed up stream creation.
-func (aer *AdmiralEdgeRegistry) GetBackendStream(ctx context.Context, proto protocol.ID) (network.Stream, error) {
+// GetBackendPeer selects the best available backend peer based on current stats, excluding any peers in the `exclude` map.
+// It prioritizes a recently successful 'active' backend if not excluded, and falls back to selecting
+// the one with the best RTT from the healthy pool.
+func (aer *AdmiralEdgeRegistry) GetBackendPeer(exclude map[peer.ID]struct{}) (peer.AddrInfo, error) {
 	aer.mu.Lock()
+	defer aer.mu.Unlock()
+
+	if exclude == nil {
+		exclude = make(map[peer.ID]struct{})
+	}
 
 	var selectedPeer *peerStat
 
-	// 1. Check if we have an active backend and if it's still valid.
+	// 1. Check if we have an active backend and if it's still valid and not excluded.
 	if aer.activeBackendPID != "" {
-		if stat, ok := aer.stats[aer.activeBackendPID]; ok && stat.failures < shared.MaxPeerFailures {
-			selectedPeer = stat
-			logger.Debug("[edge_registry] Reusing active backend", "peerID", aer.activeBackendPID.ShortString())
-		} else {
-			// Active backend is no longer valid, clear it
-			logger.Info("[edge_registry] Active backend is no longer valid, selecting a new one.", "oldPeerID", aer.activeBackendPID.ShortString())
-			aer.activeBackendPID = ""
+		if _, isExcluded := exclude[aer.activeBackendPID]; !isExcluded {
+			if stat, ok := aer.stats[aer.activeBackendPID]; ok && stat.failures < shared.MaxPeerFailures {
+				selectedPeer = stat
+				logger.Debug("[edge_registry] GetBackendPeer: reusing active backend", "peerID", aer.activeBackendPID.ShortString())
+			}
 		}
 	}
 
-	// 2. If no valid active backend, select a new one.
+	// 2. If no candidate from active peer, select a new one from the pool.
 	if selectedPeer == nil {
-		ps, ok := aer.selectPeerToPing(aer.stats, nil) // selectPeerToPing is a fine selection algorithm for this
+		ps, ok := aer.selectPeerToPing(aer.stats, exclude)
 		if !ok {
-			aer.mu.Unlock()
-			return nil, errors.New("shared.EdgeRegistry: no healthy backends available")
+			return peer.AddrInfo{}, errors.New("shared.EdgeRegistry: no healthy backends available to select")
 		}
 		selectedPeer = ps
-		aer.activeBackendPID = selectedPeer.pi.ID
-		logger.Info("[edge_registry] Selected new active backend", "peerID", selectedPeer.pi.ID.ShortString(), "rtt", selectedPeer.lastRTT)
+		logger.Debug("[edge_registry] GetBackendPeer: selected new candidate", "peerID", selectedPeer.pi.ID.ShortString(), "rtt", selectedPeer.lastRTT)
 	}
 
-	// Keep a copy of the peer info before unlocking
-	targetPeerInfo := selectedPeer.pi
-	aer.mu.Unlock()
+	return selectedPeer.pi, nil
+}
 
-	// 3. Connect and open stream. libp2p will reuse the connection if it exists.
-	sCtx, cancel := context.WithTimeout(ctx, shared.DefaultNetworkTimeout)
-	defer cancel()
+// GetBackendStream attempts to open a stream to a healthy backend peer for the given protocol.
+// It will try multiple backends if initial attempts fail, until it succeeds or runs out of healthy peers.
+func (aer *AdmiralEdgeRegistry) GetBackendStream(ctx context.Context, proto protocol.ID) (network.Stream, error) {
+	tried := make(map[peer.ID]struct{})
+	var lastErr error
 
-	logger.Debug("[edge_registry] attempting to open stream to backend", "peerID", targetPeerInfo.ID.ShortString(), "protocol", proto)
-	stream, err := aer.h.NewStream(sCtx, targetPeerInfo.ID, proto) // Use protocol for app data
-	if err != nil {
+	for {
+		// 1. Select a backend peer to try, excluding ones we've already tried.
+		targetPeerInfo, err := aer.GetBackendPeer(tried)
+		if err != nil {
+			if lastErr != nil {
+				return nil, fmt.Errorf("no healthy backends available after multiple attempts; last error: %w", lastErr)
+			}
+			return nil, err // No peers available at all
+		}
+
+		// Mark this peer as tried for this session
+		tried[targetPeerInfo.ID] = struct{}{}
+
+		// 2. Attempt to open a stream.
+		sCtx, cancel := context.WithTimeout(ctx, shared.DefaultNetworkTimeout)
+
+		logger.Debug("[edge_registry] attempting to open stream to backend", "peerID", targetPeerInfo.ID.ShortString(), "protocol", proto)
+		stream, err := aer.h.NewStream(sCtx, targetPeerInfo.ID, proto)
+		cancel() // Release resources from WithTimeout context
+
+		if err == nil {
+			// Success! Set this as the new active backend and return the stream.
+			aer.mu.Lock()
+			aer.activeBackendPID = targetPeerInfo.ID
+			// Also reset failure count on success, though ping loop also does this.
+			if stat, ok := aer.stats[targetPeerInfo.ID]; ok {
+				stat.failures = 0
+			}
+			aer.mu.Unlock()
+			logger.Debug("[edge_registry] successfully opened stream to backend", "peerID", targetPeerInfo.ID.ShortString(), "protocol", proto)
+			return stream, nil
+		}
+
+		// Failure case
+		lastErr = err
 		logger.Error("[edge_registry] failed to open stream to backend", "peerID", targetPeerInfo.ID.ShortString(), "protocol", proto, "error", err)
+
 		// On failure, mark the peer and clear it as active so we select a new one next time.
 		aer.mu.Lock()
 		if stat, exists := aer.stats[targetPeerInfo.ID]; exists {
 			stat.failures++
 			logger.Warn("[edge_registry] marked peer as failed", "peerID", stat.pi.ID.ShortString(), "failures", stat.failures, "max", shared.MaxPeerFailures)
+			if stat.failures >= shared.MaxPeerFailures {
+				delete(aer.stats, stat.pi.ID)
+				logger.Warn("[edge_registry] Evicting backend due to connection failures", "peerID", stat.pi.ID.ShortString())
+			}
 		}
 		// If the failed peer was our active one, clear it.
 		if aer.activeBackendPID == targetPeerInfo.ID {
@@ -411,10 +452,9 @@ func (aer *AdmiralEdgeRegistry) GetBackendStream(ctx context.Context, proto prot
 			logger.Info("[edge_registry] cleared failed backend as active.", "peerID", targetPeerInfo.ID.ShortString())
 		}
 		aer.mu.Unlock()
-		return nil, fmt.Errorf("failed to open stream to backend %s on %s: %w", targetPeerInfo.ID.ShortString(), proto, err)
+
+		// Loop will continue to try the next available peer.
 	}
-	logger.Debug("[edge_registry] successfully opened stream to backend", "peerID", targetPeerInfo.ID.ShortString(), "protocol", proto)
-	return stream, nil
 }
 
 func (aer *AdmiralEdgeRegistry) Close() {
