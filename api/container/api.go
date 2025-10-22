@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+const AdmiralContainerProtocol = "/admiral/container/1.0.0"
+
 // Configuration represents the complete configuration for a container
 type Configuration struct {
 	Image       string            `gob:"image"`

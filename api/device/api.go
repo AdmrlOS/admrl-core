@@ -5,6 +5,8 @@ import (
 	"encoding/gob"
 )
 
+const AdmiralDeviceProtocol = "/admiral/device/1.0.0"
+
 // Control represents device-level control operations
 type Control struct {
 	Operation OperationType  `gob:"operation"`

@@ -6,6 +6,8 @@ import (
 	"time"
 )
 
+const AdmiralMetricsProtocol = "/admiral/metrics/1.0.0"
+
 // DeviceMetrics represents comprehensive system metrics from a device
 type DeviceMetrics struct {
 	Timestamp time.Time        `gob:"timestamp"`
