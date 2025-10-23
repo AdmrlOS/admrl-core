@@ -10,18 +10,18 @@ const AdmiralLogsProtocol = "/admiral/logs/1.0.0"
 
 // DeviceLogs represents a collection of log entries from a device
 type DeviceLogs struct {
-	Source  string     `gob:"source,omitempty"` // e.g., "syslog", "application", "container"
-	Entries []LogEntry `gob:"entries"`
+	Source  string // e.g., "syslog", "application", "container"
+	Entries []LogEntry
 }
 
 // LogEntry represents a single log line with metadata
 type LogEntry struct {
-	Timestamp time.Time `gob:"timestamp"`
-	Message   string    `gob:"message"`
-	Level     string    `gob:"level,omitempty"`  // e.g., "INFO", "ERROR", "DEBUG", "WARN"
-	Source    string    `gob:"source,omitempty"` // specific source within device
-	PID       int       `gob:"pid,omitempty"`    // process ID if available
-	Tags      []string  `gob:"tags,omitempty"`   // optional tags for categorization
+	Timestamp time.Time
+	Message   string
+	Level     string   // e.g., "INFO", "ERROR", "DEBUG", "WARN"
+	Source    string   // specific source within device
+	PID       int      // process ID if available
+	Tags      []string // optional tags for categorization
 }
 
 func init() {

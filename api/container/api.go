@@ -10,44 +10,44 @@ const AdmiralContainerProtocol = "/admiral/container/1.0.0"
 
 // Configuration represents the complete configuration for a container
 type Configuration struct {
-	Image       string            `gob:"image"`
-	Command     []string          `gob:"command"`
-	Environment map[string]string `gob:"environment"`
-	Mounts      []Mount           `gob:"mounts"`
-	Options     *Options          `gob:"options"`
-	Volumes     map[string]Volume `gob:"volumes"`
-	Version     int               `gob:"version"`
-	UpdatedAt   time.Time         `gob:"updatedAt"`
+	Image       string
+	Command     []string
+	Environment map[string]string
+	Mounts      []Mount
+	Options     *Options
+	Volumes     map[string]Volume
+	Version     int
+	UpdatedAt   time.Time
 }
 
 // Mount represents a file system mount configuration
 type Mount struct {
-	Type        string   `gob:"type"`
-	Source      string   `gob:"source"`
-	Destination string   `gob:"destination"`
-	Options     []string `gob:"options"`
+	Type        string
+	Source      string
+	Destination string
+	Options     []string
 }
 
 // Options defines container runtime options
 type Options struct {
-	TTY                 bool     `gob:"tty"`
-	HostNamespaces      []string `gob:"hostNamespaces"`
-	HostResolvconf      bool     `gob:"hostResolvconf"`
-	HostHostsFile       bool     `gob:"hostHostsFile"`
-	NewPrivileges       bool     `gob:"newPrivileges"`
-	Privileged          bool     `gob:"privileged"`
-	ParentCgroupDevices bool     `gob:"parentCgroupDevices"`
-	Cgroup              string   `gob:"cgroup"`
-	MaskedPaths         []string `gob:"maskedPaths"`
-	ReadonlyPaths       []string `gob:"readonlyPaths"`
-	AllDevicesAllowed   bool     `gob:"allDevicesAllowed"`
+	TTY                 bool
+	HostNamespaces      []string
+	HostResolvconf      bool
+	HostHostsFile       bool
+	NewPrivileges       bool
+	Privileged          bool
+	ParentCgroupDevices bool
+	Cgroup              string
+	MaskedPaths         []string
+	ReadonlyPaths       []string
+	AllDevicesAllowed   bool
 }
 
 // Volume represents a custom volume mount
 type Volume struct {
-	Source      string   `gob:"source"`
-	Destination string   `gob:"destination"`
-	Options     []string `gob:"options"`
+	Source      string
+	Destination string
+	Options     []string
 }
 
 func init() {

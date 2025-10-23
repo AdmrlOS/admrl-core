@@ -9,8 +9,8 @@ const AdmiralDeviceProtocol = "/admiral/device/1.0.0"
 
 // Control represents device-level control operations
 type Control struct {
-	Operation OperationType  `gob:"operation"`
-	Options   map[string]any `gob:"options,omitempty"`
+	Operation OperationType
+	Options   map[string]any
 }
 
 // OperationType defines the type of device operation
