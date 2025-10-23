@@ -14,7 +14,7 @@ type Configuration struct {
 	Command     []string          `gob:"command"`
 	Environment map[string]string `gob:"environment"`
 	Mounts      []Mount           `gob:"mounts"`
-	Options     Options           `gob:"options"`
+	Options     *Options          `gob:"options"`
 	Volumes     map[string]Volume `gob:"volumes"`
 	Version     int               `gob:"version"`
 	UpdatedAt   time.Time         `gob:"updatedAt"`

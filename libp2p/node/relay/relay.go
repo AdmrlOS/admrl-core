@@ -389,7 +389,7 @@ func RunRelayNode(ctx context.Context, p2pHost host.Host, gossipTopic *pubsub.To
 	}
 
 	// --- NEW: Set custom Admiral Ping Handler for Relays ---
-	p2pHost.SetStreamHandler(shared.AdmiralPingProtocol, func(s network.Stream) {
+	p2pHost.SetStreamHandler(core.AdmiralPingProtocol, func(s network.Stream) {
 		defer s.Close()
 		s.SetDeadline(time.Now().Add(shared.DefaultNetworkTimeout))
 		reader := bufio.NewReader(s)
@@ -423,7 +423,7 @@ func RunRelayNode(ctx context.Context, p2pHost host.Host, gossipTopic *pubsub.To
 			return
 		}
 		nonce := pingParts[1]
-		wantPangPrefix := fmt.Sprintf("%s:%s", shared.MsgTypeAdmiralPang, nonce)
+		wantPangPrefix := fmt.Sprintf("%s:%s", core.MsgTypeAdmiralPang, nonce)
 		if !strings.HasPrefix(strings.TrimSpace(pangLine), wantPangPrefix) {
 			return // Invalid PANG
 		}

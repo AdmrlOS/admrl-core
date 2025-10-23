@@ -37,12 +37,6 @@ const (
 
 const (
 	// P2P Topics & Protocol IDs
-	GossipTopic         = "p2p-updates"
-	TableProtocol       = "/p2p/table/1.0.0"
-	AdmiralPingProtocol = "/admiral/ping/1.0.0"
-
-	// AdmiralPing Protocol Message Types
-	MsgTypeAdmiralPing = "PING"
-	MsgTypeAdmiralPong = "PONG"
-	MsgTypeAdmiralPang = "PANG"
+	GossipTopic   = "p2p-updates"
+	TableProtocol = "/p2p/table/1.0.0"
 )
