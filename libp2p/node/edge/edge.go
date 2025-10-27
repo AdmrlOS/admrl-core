@@ -22,7 +22,8 @@ import (
 // RunEdgeNode sets up and starts the edge node components. It is NON-BLOCKING.
 // It starts necessary background processes that will run until the provided context is canceled.
 // The caller is responsible for closing the returned AdmiralEdgeRegistry.
-func RunEdgeNode(ctx context.Context, p2pHost host.Host, relaysToUseStatic []peer.AddrInfo) (*edge.AdmiralEdgeRegistry, error) {
+// It now accepts an optional 'preferredBackendID' to force connection to a specific backend.
+func RunEdgeNode(ctx context.Context, p2pHost host.Host, relaysToUseStatic []peer.AddrInfo, preferredBackendID string) (*edge.AdmiralEdgeRegistry, error) {
 	logger.Info("[EdgeNode] Starting", "id", p2pHost.ID())
 	if len(relaysToUseStatic) == 0 {
 		logger.Warn("[EdgeNode] No static relays configured. Backend discovery might be limited.")
@@ -48,7 +49,8 @@ func RunEdgeNode(ctx context.Context, p2pHost host.Host, relaysToUseStatic []pee
 	}
 
 	// AdmiralEdgeRegistry for discovering backends. The caller is responsible for closing it.
-	edgeReg, err := edge.NewAdmiralEdgeRegistry(ctx, p2pHost, relaysToUseStatic)
+	// Pass the preferredBackendID here from the function argument.
+	edgeReg, err := edge.NewAdmiralEdgeRegistry(ctx, p2pHost, relaysToUseStatic, preferredBackendID)
 	if err != nil {
 		return nil, fmt.Errorf("edge failed to create edge registry: %w", err)
 	}

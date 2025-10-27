@@ -34,19 +34,21 @@ type Delta struct {
 }
 
 type AdmiralEdgeRegistry struct {
-	ctx              context.Context
-	cancel           context.CancelFunc
-	h                host.Host
-	ps               *pubsub.PubSub
-	topic            *pubsub.Topic
-	sub              *pubsub.Subscription
-	mu               sync.Mutex
-	stats            map[peer.ID]*peerStat
-	relays           []peer.AddrInfo
-	activeBackendPID peer.ID // The ID of the currently preferred backend, to keep connection warm.
+	ctx                context.Context
+	cancel             context.CancelFunc
+	h                  host.Host
+	ps                 *pubsub.PubSub
+	topic              *pubsub.Topic
+	sub                *pubsub.Subscription
+	mu                 sync.Mutex
+	stats              map[peer.ID]*peerStat
+	relays             []peer.AddrInfo
+	activeBackendPID   peer.ID // The ID of the currently preferred backend, to keep connection warm.
+	preferredBackendID peer.ID // New field for development override
 }
 
-func NewAdmiralEdgeRegistry(ctx context.Context, h host.Host, relays []peer.AddrInfo, pubsubOptions ...pubsub.Option) (*AdmiralEdgeRegistry, error) {
+// NewAdmiralEdgeRegistry now accepts an optional preferredBackendID.
+func NewAdmiralEdgeRegistry(ctx context.Context, h host.Host, relays []peer.AddrInfo, preferredBackendID string, pubsubOptions ...pubsub.Option) (*AdmiralEdgeRegistry, error) {
 	if len(relays) == 0 {
 		return nil, errors.New("shared.EdgeRegistry: no relays configured")
 	}
@@ -58,6 +60,16 @@ func NewAdmiralEdgeRegistry(ctx context.Context, h host.Host, relays []peer.Addr
 		stats:            make(map[peer.ID]*peerStat),
 		relays:           relays,
 		activeBackendPID: "",
+	}
+
+	if preferredBackendID != "" {
+		id, err := peer.Decode(preferredBackendID)
+		if err != nil {
+			cancel()
+			return nil, fmt.Errorf("invalid preferred backend ID: %w", err)
+		}
+		er.preferredBackendID = id
+		logger.Info("[edge_registry] Preferred backend ID set", "backendID", er.preferredBackendID.ShortString())
 	}
 
 	// Initialize PubSub
@@ -130,7 +142,6 @@ func (aer *AdmiralEdgeRegistry) listenGossip() {
 			logger.Warn("[edge_registry] failed to unmarshal delta", "error", err)
 			continue
 		}
-
 		aer.mu.Lock()
 		switch d.Type {
 		case "add":
@@ -150,6 +161,10 @@ func (aer *AdmiralEdgeRegistry) listenGossip() {
 				if aer.activeBackendPID == d.Peer.ID {
 					aer.activeBackendPID = ""
 					logger.Warn("[edge_registry] Active backend removed via gossip", "peerID", d.Peer.ID.ShortString())
+				}
+				if aer.preferredBackendID == d.Peer.ID { // Clear preferred if it was removed
+					aer.preferredBackendID = ""
+					logger.Warn("[edge_registry] Preferred backend removed via gossip:", "peerID", d.Peer.ID.ShortString())
 				}
 				logger.Info("[edge_registry] REM peer", "peerID", d.Peer.ID.ShortString(), "remaining", len(aer.stats))
 			}
@@ -235,7 +250,6 @@ func (aer *AdmiralEdgeRegistry) performHealthCheck(pid peer.ID) (time.Duration, 
 	}
 	return rtt, nil
 }
-
 func (aer *AdmiralEdgeRegistry) pingLoop() {
 	ticker := time.NewTicker(shared.EdgePingInterval)
 	defer ticker.Stop()
@@ -288,6 +302,10 @@ func (aer *AdmiralEdgeRegistry) pingLoop() {
 							if ps.pi.ID == aer.activeBackendPID {
 								aer.activeBackendPID = ""
 								logger.Warn("[edge_registry] Evicting active backend due to health check failures", "peerID", ps.pi.ID.ShortString())
+							}
+							if ps.pi.ID == aer.preferredBackendID { // Clear preferred if it fails health checks
+								aer.preferredBackendID = ""
+								logger.Warn("[edge_registry] Evicting preferred backend due to health check failures", "peerID", ps.pi.ID.ShortString())
 							}
 							logger.Warn("[edge_registry] removing peer after failures",
 								"peerID", ps.pi.ID.ShortString(), "failures", canonical.failures)
@@ -363,14 +381,35 @@ func (aer *AdmiralEdgeRegistry) selectPeerToPing(
 func (aer *AdmiralEdgeRegistry) GetBackendPeer(exclude map[peer.ID]struct{}) (peer.AddrInfo, error) {
 	aer.mu.Lock()
 	defer aer.mu.Unlock()
-
 	if exclude == nil {
 		exclude = make(map[peer.ID]struct{})
+	}
+
+	// If a preferredBackendID is set, always try to use it if not excluded and healthy.
+	if aer.preferredBackendID != "" {
+		if _, isExcluded := exclude[aer.preferredBackendID]; !isExcluded {
+			if stat, ok := aer.stats[aer.preferredBackendID]; ok && stat.failures < shared.MaxPeerFailures {
+				logger.Debug("[edge_registry] GetBackendPeer: using preferred backend", "peerID", aer.preferredBackendID.ShortString())
+				aer.activeBackendPID = aer.preferredBackendID // Make it active if it's preferred
+				return stat.pi, nil
+			} else if ok {
+				logger.Warn("[edge_registry] Preferred backend found but unhealthy or excluded", "peerID", aer.preferredBackendID.ShortString(), "failures", stat.failures, "isExcluded", isExcluded)
+				// Add preferredBackendID to exclude list for fallback selection
+				exclude[aer.preferredBackendID] = struct{}{}
+			} else {
+				logger.Warn("[edge_registry] Preferred backend not found in registry yet. Skipping for this selection.", "peerID", aer.preferredBackendID.ShortString())
+				// Add preferredBackendID to exclude list for fallback selection, so we don't pick it in selectPeerToPing if not yet in stats.
+				exclude[aer.preferredBackendID] = struct{}{}
+			}
+		} else {
+			logger.Debug("[edge_registry] Preferred backend explicitly excluded", "peerID", aer.preferredBackendID.ShortString())
+		}
 	}
 
 	var selectedPeer *peerStat
 
 	// 1. Check if we have an active backend and if it's still valid and not excluded.
+	// Only use active if no preferredBackendID is actively being used or preferred is unhealthy/excluded.
 	if aer.activeBackendPID != "" {
 		if _, isExcluded := exclude[aer.activeBackendPID]; !isExcluded {
 			if stat, ok := aer.stats[aer.activeBackendPID]; ok && stat.failures < shared.MaxPeerFailures {
@@ -380,8 +419,9 @@ func (aer *AdmiralEdgeRegistry) GetBackendPeer(exclude map[peer.ID]struct{}) (pe
 		}
 	}
 
-	// 2. If no candidate from active peer, select a new one from the pool.
+	// 2. If no candidate from active peer (or preferred peer failed), select a new one from the pool.
 	if selectedPeer == nil {
+		// Pass the `exclude` map which now might contain the preferredBackendID if it was unhealthy/excluded.
 		ps, ok := aer.selectPeerToPing(aer.stats, exclude)
 		if !ok {
 			return peer.AddrInfo{}, errors.New("shared.EdgeRegistry: no healthy backends available to select")
@@ -390,6 +430,7 @@ func (aer *AdmiralEdgeRegistry) GetBackendPeer(exclude map[peer.ID]struct{}) (pe
 		logger.Debug("[edge_registry] GetBackendPeer: selected new candidate", "peerID", selectedPeer.pi.ID.ShortString(), "rtt", selectedPeer.lastRTT)
 	}
 
+	aer.activeBackendPID = selectedPeer.pi.ID // Ensure activeBackendPID is updated
 	return selectedPeer.pi, nil
 }
 
@@ -444,6 +485,10 @@ func (aer *AdmiralEdgeRegistry) GetBackendStream(ctx context.Context, proto prot
 			if stat.failures >= shared.MaxPeerFailures {
 				delete(aer.stats, stat.pi.ID)
 				logger.Warn("[edge_registry] Evicting backend due to connection failures", "peerID", stat.pi.ID.ShortString())
+				if stat.pi.ID == aer.preferredBackendID { // Clear preferred if it fails connection attempts
+					aer.preferredBackendID = ""
+					logger.Warn("[edge_registry] Evicting preferred backend due to connection failures", "peerID", stat.pi.ID.ShortString())
+				}
 			}
 		}
 		// If the failed peer was our active one, clear it.
