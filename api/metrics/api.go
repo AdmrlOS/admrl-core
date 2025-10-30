@@ -113,16 +113,9 @@ type ContainerMetrics struct {
 
 // SystemMetrics represents general system metrics
 type SystemMetrics struct {
-	Uptime             time.Duration
-	BootTime           time.Time
-	Hostname           string
-	OSName             string
-	OSVersion          string
-	KernelVersion      string
-	Platform           string
-	Architecture       string
-	Temperature        float64 // Celsius
-	VirtualizationType string
+	Uptime      time.Duration
+	BootTime    time.Time
+	Temperature float64 // Celsius
 }
 
 // ProcessMetrics represents process-level metrics
