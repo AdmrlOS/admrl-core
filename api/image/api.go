@@ -7,6 +7,7 @@ import (
 )
 
 const AdmiralImageProtocol = "/admiral/image/1.0.0"
+const AdmiralCacheManifestProtocol = "/admiral/image/cache_manifest/1.0.0"
 
 // Image describes a container image available on the host.
 type Image struct {
@@ -21,9 +22,18 @@ type CreateImageRequest struct {
 	ImageName string // e.g., "docker.io/library/ubuntu:latest"
 }
 
+// ImageManifest defines the set of images that should be cached on a node.
+type ImageManifest struct {
+	ImageNames []string
+}
+
+// GetCacheManifestRequest is a request from an edge node for its cache manifest.
+type GetCacheManifestRequest struct{}
+
 // DeleteImageRequest is a request to delete an image from the device.
 type DeleteImageRequest struct {
-	ImageID string // The ID or name of the image to delete.
+	// The ID or name of the image to delete.
+	ImageID string
 	Force   bool
 }
 
@@ -40,6 +50,8 @@ func init() {
 	gob.Register(Image{})
 	gob.Register([]Image{})
 	gob.Register(CreateImageRequest{})
+	gob.Register(ImageManifest{})
+	gob.Register(GetCacheManifestRequest{})
 	gob.Register(DeleteImageRequest{})
 	gob.Register(ListImagesRequest{})
 	gob.Register(ListImagesResponse{})
