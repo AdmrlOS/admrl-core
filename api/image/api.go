@@ -77,3 +77,14 @@ func DecodeImage(data []byte) (*Image, error) {
 	}
 	return &image, nil
 }
+
+// DecodeImageManifest deserializes a ImageManifest from gob encoding
+func DecodeImageManifest(data []byte) (*ImageManifest, error) {
+	var manifest ImageManifest
+	buf := bytes.NewBuffer(data)
+	decoder := gob.NewDecoder(buf)
+	if err := decoder.Decode(&manifest); err != nil {
+		return nil, err
+	}
+	return &manifest, nil
+}

@@ -140,7 +140,9 @@ func (nsr *NodeSelfRegistrar) RegisterCurrentNode() error {
 		}
 		ip, err := manet.ToIP(maddr)
 		if err == nil {
-			if ip.IsLoopback() || ip.IsPrivate() {
+			// Do not register loopback addresses, but allow private IPs as they are
+			// common and necessary in containerized or VPC environments.
+			if ip.IsLoopback() {
 				continue
 			}
 		}

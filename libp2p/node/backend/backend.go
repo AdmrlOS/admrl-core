@@ -42,28 +42,23 @@ func RunBackendNode(ctx context.Context, hostForRegistration host.Host, p2pHost 
 	}
 	// --- END DYNAMIC RELAY DISCOVERY ---
 
-	var relayMgr *relay.Manager
-	// var err error // already declared above
-	if len(allRelays) > 0 {
-		cfg := relay.Config{
-			Host:   p2pHost,        // Relay manager operates on the p2pHost (e.g., routed host)
-			Target: len(allRelays), // Attempt to connect to all discovered/static relays
-			// Timeouts are now sourced from shared.DefaultRelay... constants
-		}
-		relayMgr, err = relay.NewManager(ctx, cfg, allRelays)
-		if err != nil {
-			return fmt.Errorf("backend failed to create relay manager: %w", err)
-		}
-		// DO NOT START the relay manager yet.
+	// Always create a relay manager. It can start with an empty list and will be
+	// populated later by the relay update loop.
+	cfg := relay.Config{
+		Host:   p2pHost,        // Relay manager operates on the p2pHost (e.g., routed host)
+		Target: len(allRelays), // Target is updated later by manageRelayUpdates
+		// Timeouts are now sourced from shared.DefaultRelay... constants
+	}
+	relayMgr, err := relay.NewManager(ctx, cfg, allRelays)
+	if err != nil {
+		return fmt.Errorf("backend failed to create relay manager: %w", err)
 	}
 
 	// Self-registration using hostForRegistration's addresses
 	// This must happen BEFORE the relay manager starts connecting to prevent a race condition on the relay.
 	// The initial registration will add the backend's role to Redis.
-	var p2pNodeIDForRegistration peer.ID
-	if relayMgr != nil {
-		p2pNodeIDForRegistration = p2pHost.ID()
-	}
+	// The relay manager is now guaranteed to exist, so we pass it to the registrar.
+	p2pNodeIDForRegistration := p2pHost.ID()
 	selfReg, err := redis.NewNodeSelfRegistrar(ctx, hostForRegistration, redisManager, shared.RoleBackend, shared.DefaultRefreshInterval, []string{}, relayMgr, p2pNodeIDForRegistration, region)
 	if err != nil {
 		return fmt.Errorf("backend failed to start self-registrar: %w", err)
@@ -71,29 +66,27 @@ func RunBackendNode(ctx context.Context, hostForRegistration host.Host, p2pHost 
 	defer selfReg.Close()
 
 	// NOW that the initial registration is complete, we can start the relay manager.
-	if relayMgr != nil {
-		relayMgr.Start()
+	relayMgr.Start()
+	defer relayMgr.Stop()
 
-		// Goroutine to trigger a re-registration after the relay manager has had a chance
-		// to find and connect to active relays. This ensures our circuit addresses are
-		// published promptly, fixing the initial empty address list issue.
-		go func() {
-			select {
-			case <-ctx.Done():
-				return
-			// Wait for the first signal that the relay manager has completed a maintenance cycle.
-			case <-relayMgr.ActivesModified():
-				logger.Info("[BackendNode] Relay manager updated active relays, triggering re-registration.")
-				if err := selfReg.RegisterCurrentNode(); err != nil {
-					logger.Warn("[BackendNode] Post-connect re-registration failed", "error", err)
-				}
+	// Goroutine to trigger a re-registration after the relay manager has had a chance
+	// to find and connect to active relays. This ensures our circuit addresses are
+	// published promptly, fixing the initial empty address list issue.
+	go func() {
+		select {
+		case <-ctx.Done():
+			return
+		// Wait for the first signal that the relay manager has completed a maintenance cycle.
+		case <-relayMgr.ActivesModified():
+			logger.Info("[BackendNode] Relay manager updated active relays, triggering re-registration.")
+			if err := selfReg.RegisterCurrentNode(); err != nil {
+				logger.Warn("[BackendNode] Post-connect re-registration failed", "error", err)
 			}
-		}()
+		}
+	}()
 
-		// Start a goroutine to periodically refresh the relay list from Redis.
-		go manageRelayUpdates(ctx, redisManager, relayMgr, region)
-		defer relayMgr.Stop()
-	}
+	// Start a goroutine to periodically refresh the relay list from Redis.
+	go manageRelayUpdates(ctx, redisManager, relayMgr, region)
 
 	logger.Info("[BackendNode] Setup complete. Waiting for activity or shutdown signal.")
 	<-ctx.Done()
@@ -127,8 +120,10 @@ func manageRelayUpdates(ctx context.Context, redisManager *redis.RedisManager, r
 			}
 
 			relayMgr.UpdateRelayCandidates(updatedRelays)
-			relayMgr.SetTarget(len(updatedRelays))
-			logger.Info("[BackendNode] Relay manager updated with fresh list from Redis.", "count", len(updatedRelays), "region", region)
+			// The target is now set inside UpdateRelayCandidates to prevent a mismatch
+			// between the target count and the actual number of valid candidates.
+			// relayMgr.SetTarget(len(updatedRelays))
+			logger.Info("[BackendNode] Pushed relay updates to relay manager.", "count_from_redis", len(updatedRelays), "region", region)
 		}
 	}
 }
