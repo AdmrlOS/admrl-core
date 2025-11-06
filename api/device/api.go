@@ -21,6 +21,10 @@ const (
 	OperationReboot   OperationType = "reboot"
 	OperationShutdown OperationType = "shutdown"
 	OperationUpdate   OperationType = "update"
+	// OperationReset is a destructive operation that performs a factory reset on the device.
+	OperationReset OperationType = "reset"
+	// OperationUnpair is a destructive operation that removes pairing with the control plane.
+	OperationUnpair OperationType = "unpair"
 )
 
 // Specification holds the detailed hardware specification of a device.

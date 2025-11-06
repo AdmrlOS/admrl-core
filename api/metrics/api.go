@@ -92,6 +92,7 @@ type NetworkInterfaceMetrics struct {
 	MTU       int
 	Speed     int64 // Mbps
 	IsUp      bool
+	IpAddr    string
 }
 
 // ContainerMetrics represents container-specific metrics
