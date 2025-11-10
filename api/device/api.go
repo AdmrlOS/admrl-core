@@ -7,6 +7,7 @@ import (
 
 const AdmiralDeviceProtocol = "/admiral/device/1.0.0"
 const AdmiralDeviceSpecProtocol = "/admiral/device/spec/1.0.0"
+const AdmiralDeviceScreenshotProtocol = "/admiral/device/screenshot/1.0.0"
 
 // Control represents device-level control operations
 type Control struct {
@@ -152,6 +153,28 @@ type Accelerator struct {
 	PCIDevice *PCIDevice // Link to PCI info
 }
 
+// ScreenshotRequest represents a request to capture a screenshot.
+// This is part of the request-response flow for screenshots.
+type ScreenshotRequest struct {
+	// Options for the screenshot, e.g., which display to capture.
+	// Key: "display", Value: int (e.g., 0 for primary)
+	// Key: "format", Value: string (e.g., "png", "jpeg")
+	Options map[string]any
+}
+
+// ScreenshotResponse contains the captured screenshot data.
+// This is the response part of the request-response flow.
+type ScreenshotResponse struct {
+	// Image data of the screenshot.
+	ImageData []byte
+	// Format of the image, e.g., "png", "jpeg".
+	Format string
+	// Width of the image in pixels.
+	Width int
+	// Height of the image in pixels.
+	Height int
+}
+
 func init() {
 	// Register types with gob for serialization
 	gob.Register(Control{})
@@ -171,6 +194,8 @@ func init() {
 	gob.Register(Disk{})
 	gob.Register(PCIDevice{})
 	gob.Register(Accelerator{})
+	gob.Register(ScreenshotRequest{})
+	gob.Register(ScreenshotResponse{})
 }
 
 // Encode serializes the Control using gob encoding
@@ -213,4 +238,46 @@ func DecodeSpecification(data []byte) (*Specification, error) {
 		return nil, err
 	}
 	return &spec, nil
+}
+
+// Encode serializes the ScreenshotRequest using gob encoding
+func (r *ScreenshotRequest) Encode() ([]byte, error) {
+	var buf bytes.Buffer
+	encoder := gob.NewEncoder(&buf)
+	if err := encoder.Encode(r); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// DecodeScreenshotRequest deserializes ScreenshotRequest from gob encoding
+func DecodeScreenshotRequest(data []byte) (*ScreenshotRequest, error) {
+	var req ScreenshotRequest
+	buf := bytes.NewBuffer(data)
+	decoder := gob.NewDecoder(buf)
+	if err := decoder.Decode(&req); err != nil {
+		return nil, err
+	}
+	return &req, nil
+}
+
+// Encode serializes the ScreenshotResponse using gob encoding
+func (r *ScreenshotResponse) Encode() ([]byte, error) {
+	var buf bytes.Buffer
+	encoder := gob.NewEncoder(&buf)
+	if err := encoder.Encode(r); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// DecodeScreenshotResponse deserializes ScreenshotResponse from gob encoding
+func DecodeScreenshotResponse(data []byte) (*ScreenshotResponse, error) {
+	var resp ScreenshotResponse
+	buf := bytes.NewBuffer(data)
+	decoder := gob.NewDecoder(buf)
+	if err := decoder.Decode(&resp); err != nil {
+		return nil, err
+	}
+	return &resp, nil
 }
