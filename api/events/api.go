@@ -21,7 +21,7 @@ type TelemetryEvent string
 type TelemetryEventData struct {
 	Timestamp time.Time      `json:"timestamp"`
 	Event     TelemetryEvent `json:"event"`
-	Data      []interface{}  `json:"data"`
+	Data      []string       `json:"data"`
 }
 
 func init() {
@@ -30,6 +30,7 @@ func init() {
 	gob.Register(TelemetryEventData{})
 	gob.Register([]TelemetryEventData{})
 	gob.Register(TelemetryEvent(""))
+	gob.Register([]string{})
 
 	// NOTE: Any concrete types that will be placed in the `Data` field of
 	// TelemetryEventData (which is of type []interface{}) must also be
