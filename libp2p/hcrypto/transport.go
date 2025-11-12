@@ -168,6 +168,8 @@ type Conn struct {
 	writeCounter       atomic.Uint64
 	readHighestCounter uint64
 	readReplayWindow   uint64 // as a bitmap
+
+	currentPlaintext []byte // The part of the last decrypted message we haven't read yet
 }
 
 // Close ensures underlying connection and message readers/writers are closed.
@@ -693,53 +695,54 @@ func (c *Conn) checkNonce(nonce []byte) error {
 	c.readReplayWindow |= mask
 	return nil
 }
-func (c *Conn) Read(b []byte) (n int, err error) {
+
+func (c *Conn) Read(b []byte) (int, error) {
 	c.connReadMutex.Lock()
 	defer c.connReadMutex.Unlock()
 
-	if c.decryptedMessageBuffer == nil {
-		c.decryptedMessageBuffer = bytes.NewBuffer(make([]byte, 0, MaxMessageSize))
+	// If we have data left over from the previous message, copy that first.
+	if len(c.currentPlaintext) > 0 {
+		n := copy(b, c.currentPlaintext)
+		c.currentPlaintext = c.currentPlaintext[n:] // Advance the slice view
+		return n, nil
 	}
 
-	if c.decryptedMessageBuffer.Len() == 0 {
-		if c.msgReader == nil {
-			// This could happen if Read is called on a Conn before handshake completes
-			// or if initMsgIO failed or wasn't called.
-			return 0, errors.New("connection not fully initialized for reading (missing application msgReader)")
-		}
-		if c.readKey == nil {
-			c.logger.Error("Read attempt on unkeyed connection (readKey is nil)")
-			return 0, errors.New("read attempt on unkeyed connection: missing read key")
-		}
-
-		encryptedMsgBytes, errRead := c.msgReader.ReadMsg()
-		if errRead != nil {
-			return 0, errRead
-		}
-		defer c.msgReader.ReleaseMsg(encryptedMsgBytes)
-
-		em, errDes := deserializeEncryptedMessage(encryptedMsgBytes)
-		if errDes != nil {
-			return 0, fmt.Errorf("failed to deserialize encrypted message: %w", errDes)
-		}
-
-		// Anti-replay check using a sliding window.
-		// Note: handshake 'finished' messages use random nonces and are handled
-		// before this Read method is used for application data. Handshake
-		// messages don't use this `Read` function.
-		if err := c.checkNonce(em.Nonce); err != nil {
-			return 0, err
-		}
-
-		plaintext, errDec := Decrypt(em, c.readKey)
-		if errDec != nil {
-			return 0, fmt.Errorf("failed to decrypt message: %w", errDec)
-		}
-		c.decryptedMessageBuffer.Reset()
-		c.decryptedMessageBuffer.Write(plaintext)
+	// We have no leftovers, so we must read a new message from the wire.
+	rawEncrypted, err := c.msgReader.ReadMsg()
+	if err != nil {
+		return 0, err
 	}
 
-	return c.decryptedMessageBuffer.Read(b)
+	// Deserialize...
+	encryptedMessage, err := deserializeEncryptedMessage(rawEncrypted)
+	if err != nil {
+		return 0, fmt.Errorf("failed to deserialize message: %w", err)
+	}
+
+	// Check nonce...
+	if err := c.checkNonce(encryptedMessage.Nonce); err != nil {
+		return 0, err
+	}
+
+	// Decrypt the message.
+	// This is still a large allocation, and thus a source of churn.
+	// A more advanced solution would use a buffer pool here.
+	plaintext, err := Decrypt(encryptedMessage, c.readKey)
+	if err != nil {
+		return 0, err
+	}
+
+	// Copy the first part of the newly decrypted message into the caller's buffer.
+	n := copy(b, plaintext)
+
+	// Instead of buffering, just store the leftover *slice view*.
+	// This still holds the large array in memory, BUT...
+	c.currentPlaintext = plaintext[n:]
+
+	// ...as soon as subsequent Read calls consume it, c.currentPlaintext will
+	// become a zero-length slice, breaking the reference and allowing the GC
+	// to collect the large plaintext array.
+	return n, nil
 }
 
 func (c *Conn) Write(b []byte) (n int, err error) {

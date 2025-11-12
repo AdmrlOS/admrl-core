@@ -108,6 +108,11 @@ func SendRequestAndGetResponse[T any](ctx context.Context, edgeReg *edge.Admiral
 		return zero, fmt.Errorf("failed to write to stream: %w", err)
 	}
 
+	// Close the write-side of the stream to signal to the receiver that we're done writing.
+	if err := stream.CloseWrite(); err != nil {
+		return zero, fmt.Errorf("failed to close write-side of stream: %w", err)
+	}
+
 	stream.SetDeadline(time.Now().Add(shared.DefaultNetworkTimeout * 2))
 	bytes, err := io.ReadAll(stream)
 	if err != nil {
