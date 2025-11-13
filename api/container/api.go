@@ -47,45 +47,45 @@ type CommandResult struct {
 
 // Configuration represents the complete configuration for a container
 type Configuration struct {
-	Image       string
-	Command     []string
-	Environment map[string]string
-	Mounts      []Mount
-	Options     *Options
-	Volumes     map[string]Volume
-	Version     int
-	UpdatedAt   time.Time
+	Image       string            `json:"image,omitempty"`
+	Command     []string          `json:"command,omitempty"`
+	Environment map[string]string `json:"env,omitempty"`
+	Mounts      []Mount           `json:"mounts,omitempty"`
+	Options     *Options          `json:"options,omitempty"`
+	Volumes     map[string]Volume `json:"volumes,omitempty"`
+	Version     int               `json:"version,omitempty"`
+	UpdatedAt   time.Time         `json:"updatedAt,omitempty"`
 }
 
 // Mount represents a file system mount configuration
 type Mount struct {
-	Type        string
-	Source      string
-	Destination string
-	Options     []string
+	Type        string   `json:"type,omitempty"`
+	Source      string   `json:"source,omitempty"`
+	Destination string   `json:"destination,omitempty"`
+	Options     []string `json:"options,omitempty"`
 }
 
 // Options defines container runtime options
 type Options struct {
-	TTY                 bool
-	HostNamespaces      []string
-	HostResolvconf      bool
-	HostHostsFile       bool
-	NewPrivileges       bool
-	Privileged          bool
-	ParentCgroupDevices bool
-	Cgroup              string
-	MaskedPaths         []string
-	ReadonlyPaths       []string
-	AllDevicesAllowed   bool
+	TTY                 bool     `json:"tty,omitempty"`
+	HostNamespaces      []string `json:"namespaces,omitempty"`
+	HostResolvconf      bool     `json:"useHostResolv,omitempty"`
+	HostHostsFile       bool     `json:"useHostHosts,omitempty"`
+	NewPrivileges       bool     `json:"NewPrivileges,omitempty"`
+	Privileged          bool     `json:"privileged,omitempty"`
+	ParentCgroupDevices bool     `json:"parentCgroupDevices,omitempty"`
+	Cgroup              string   `json:"cgroup,omitempty"`
+	MaskedPaths         []string `json:"maskedPaths,omitempty"`
+	ReadonlyPaths       []string `json:"readonlyPaths,omitempty"`
+	AllDevicesAllowed   bool     `json:"allowAllDevices,omitempty"`
 	Capabilities        []string `json:"capabilities,omitempty"`
 }
 
 // Volume represents a custom volume mount
 type Volume struct {
-	Source      string
-	Destination string
-	Options     []string
+	Source      string   `json:"source,omitempty"`
+	Destination string   `json:"destination,omitempty"`
+	Options     []string `json:"options,omitempty"`
 }
 
 func init() {
