@@ -30,7 +30,6 @@ type ContainerCommand struct {
 
 // ContainerStatus provides detailed runtime information about a container.
 type ContainerStatus struct {
-	Target      string    `json:"target"`
 	State       string    `json:"state"` // e.g., "RUNNING", "STOPPED", "ERROR"
 	PID         int       `json:"pid"`
 	CPUUsage    float64   `json:"cpuUsage"`    // CPU usage as a percentage
@@ -41,7 +40,6 @@ type ContainerStatus struct {
 
 // CommandResult is a simple acknowledgement of a command.
 type CommandResult struct {
-	Target  string `json:"target"`
 	Action  string `json:"action"`
 	Success bool   `json:"success"`
 	Error   string `json:"error,omitempty"`
@@ -80,6 +78,7 @@ type Options struct {
 	MaskedPaths         []string
 	ReadonlyPaths       []string
 	AllDevicesAllowed   bool
+	Capabilities        []string `json:"capabilities,omitempty"`
 }
 
 // Volume represents a custom volume mount
