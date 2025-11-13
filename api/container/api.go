@@ -26,7 +26,6 @@ type ContainerMessage struct {
 // ContainerCommand represents an action to be taken on a container.
 type ContainerCommand struct {
 	Action string `json:"action"` // e.g., "START", "STOP", "RESTART", "GET_STATUS", "DELETE"
-	Target string `json:"target"` // The name/ID of the container
 }
 
 // ContainerStatus provides detailed runtime information about a container.

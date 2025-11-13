@@ -43,6 +43,23 @@ type ListImagesRequest struct{}
 // ListImagesResponse is the response containing the list of images.
 type ListImagesResponse struct {
 	Images []Image
+	Error  string
+}
+
+// DeleteImageResponse is the response to a DeleteImageRequest.
+type DeleteImageResponse struct {
+	Error string // Empty if successful
+}
+
+// ImageManagementMessage is an envelope for all image-related p2p communication.
+type ImageManagementMessage struct {
+	// Requests - one of these should be set
+	ListRequest   *ListImagesRequest
+	DeleteRequest *DeleteImageRequest
+
+	// Responses - one of these will be set
+	ListResponse   *ListImagesResponse
+	DeleteResponse *DeleteImageResponse
 }
 
 func init() {
@@ -55,6 +72,8 @@ func init() {
 	gob.Register(DeleteImageRequest{})
 	gob.Register(ListImagesRequest{})
 	gob.Register(ListImagesResponse{})
+	gob.Register(DeleteImageResponse{})
+	gob.Register(ImageManagementMessage{})
 }
 
 // Encode serializes the Image using gob encoding

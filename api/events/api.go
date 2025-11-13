@@ -31,10 +31,6 @@ func init() {
 	gob.Register([]TelemetryEventData{})
 	gob.Register(TelemetryEvent(""))
 	gob.Register([]string{})
-
-	// NOTE: Any concrete types that will be placed in the `Data` field of
-	// TelemetryEventData (which is of type []interface{}) must also be
-	// registered with gob. For example: gob.Register(MyCustomType{}).
 }
 
 // Encode serializes the DeviceEvents using gob encoding
