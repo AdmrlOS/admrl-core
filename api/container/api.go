@@ -71,7 +71,7 @@ type Options struct {
 	HostNamespaces      []string `json:"namespaces,omitempty"`
 	HostResolvconf      bool     `json:"useHostResolv,omitempty"`
 	HostHostsFile       bool     `json:"useHostHosts,omitempty"`
-	NewPrivileges       bool     `json:"NewPrivileges,omitempty"`
+	NewPrivileges       bool     `json:"newPrivileges,omitempty"`
 	Privileged          bool     `json:"privileged,omitempty"`
 	ParentCgroupDevices bool     `json:"parentCgroupDevices,omitempty"`
 	Cgroup              string   `json:"cgroup,omitempty"`
@@ -79,6 +79,7 @@ type Options struct {
 	ReadonlyPaths       []string `json:"readonlyPaths,omitempty"`
 	AllDevicesAllowed   bool     `json:"allowAllDevices,omitempty"`
 	Capabilities        []string `json:"capabilities,omitempty"`
+	Devices             []string `json:"devices,omitempty"`
 }
 
 // Volume represents a custom volume mount
