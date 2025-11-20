@@ -91,6 +91,9 @@ func (t *Transport) SecureInbound(ctx context.Context, insecure net.Conn, p peer
 		// Initialize atomic counter for writes
 		writeCounter: atomic.Uint64{},
 	}
+
+	conn.initMsgIO()
+
 	t.logger.Debug("Running handshake for inbound connection")
 
 	if err := conn.runHandshakeSync(ctx); err != nil {
@@ -124,6 +127,9 @@ func (t *Transport) SecureOutbound(ctx context.Context, insecure net.Conn, p pee
 		// Initialize atomic counter for writes
 		writeCounter: atomic.Uint64{},
 	}
+
+	conn.initMsgIO()
+
 	t.logger.Debug("Running handshake for outbound connection", zap.Stringer("targetPeer", p))
 
 	if err := conn.runHandshakeSync(ctx); err != nil {
@@ -159,7 +165,6 @@ type Conn struct {
 	msgWriter                 msgio.WriteCloser
 	localNonce                []byte
 	remoteNonce               []byte
-	decryptedMessageBuffer    *bytes.Buffer
 	connReadMutex             sync.Mutex
 	connWriteMutex            sync.Mutex
 	transcriptHasher          hash.Hash
@@ -189,8 +194,9 @@ func (c *Conn) Close() error {
 }
 
 func (c *Conn) runHandshakeSync(ctx context.Context) error {
-	hsWriter := msgio.NewVarintWriter(c.Conn)
-	hsReader := msgio.NewVarintReaderSize(c.Conn, maxHandshakeMessageSize)
+	// FIX: Use the persistent readers/writers initialized in SecureInbound/Outbound
+	hsWriter := c.msgWriter
+	hsReader := c.msgReader
 
 	c.transcriptHasher = sha3.New256()
 	c.transcriptHasher.Write([]byte(ID)) // Bind protocol ID to transcript
@@ -614,28 +620,22 @@ func (c *Conn) runHandshakeSync(ctx context.Context) error {
 	}
 
 	// If we reached here, handshake is successful.
-	// Set up persistent msgio Reader/Writer for application data.
+
+	// FIX: initMsgIO call removed (already called in SecureInbound/Outbound)
 
 	// Counter for anti-replay needs to start at 0.
-	// We increment it before using, so the first counter used will be 0.
 	c.writeCounter.Store(0)
-
-	if msgErr := c.initMsgIO(); msgErr != nil {
-		return fmt.Errorf("failed to initialize message I/O: %w", msgErr)
-	}
 
 	c.logger.Debug("Optimized handshake completed successfully, keys established and confirmed.")
 	return nil
 }
 
 // initMsgIO initializes the message reader and writer for application data.
-// This should be called after a successful handshake when keys are established.
+// This is now called BEFORE handshake to ensure OS-level read buffers are preserved across the transition.
 func (c *Conn) initMsgIO() error {
-	if c.writeKey == nil || c.readKey == nil {
-		return errors.New("cannot initialize message I/O without established keys")
-	}
 	// These use the *underlying* c.Conn.
-	c.msgReader = msgio.NewVarintReaderSize(c.Conn, MaxMessageSize) // MaxMessageSize for payload
+	// MaxMessageSize is used immediately; Handshake messages are smaller and fit fine.
+	c.msgReader = msgio.NewVarintReaderSize(c.Conn, MaxMessageSize)
 	c.msgWriter = msgio.NewVarintWriter(c.Conn)
 	return nil
 }
@@ -798,11 +798,6 @@ func (c *Conn) RemotePublicKey() ci.PubKey { // ci is "github.com/libp2p/go-libp
 func (c *Conn) ConnState() network.ConnectionState {
 	return network.ConnectionState{
 		Security: ID, // Use the constant ID ("/libp2p/xwing-dilithium-chacha/1.0.0")
-		// Potentially add other fields like Transport, StreamMultiplexer, etc. if known/relevant
-		// เช่น:
-		// Opened:      true, // Or some timestamp indicating when it was secured
-		// Multiplexer: "",   // If a stream muxer is negotiated on top
-		// Transport: "tcp", // Or underlying transport
 	}
 }
 

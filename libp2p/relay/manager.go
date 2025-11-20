@@ -68,6 +68,8 @@ type Manager struct {
 	probeTicker     *time.Ticker
 	// Channels for libp2p network events
 	connEvtChan <-chan network.Conn
+	// Online status management
+	online bool
 }
 
 // NewManager constructs a Manager. initialRelays may be empty.
@@ -102,6 +104,7 @@ func NewManager(ctx context.Context, cfg Config, initial []peer.AddrInfo) (*Mana
 		pool:            make(map[peer.ID]peer.AddrInfo),
 		actives:         make(map[peer.ID]*relayState),
 		activesModified: make(chan struct{}, 1),
+		online:          false, // Assume offline by default
 	}
 
 	if cfg.IsEdge {
@@ -122,6 +125,49 @@ func NewManager(ctx context.Context, cfg Config, initial []peer.AddrInfo) (*Mana
 // ActivesModified returns a channel that is sent on after the active relay list is potentially updated.
 func (rm *Manager) ActivesModified() <-chan struct{} {
 	return rm.activesModified
+}
+
+// SetOnline sets the manager's connectivity state and triggers relevant actions.
+func (rm *Manager) SetOnline(newStatus bool) {
+	rm.mu.Lock()
+	if rm.online == newStatus {
+		rm.mu.Unlock()
+		return
+	}
+	rm.online = newStatus
+	logger.Info("[RelayManager] Online status set externally", "online", newStatus)
+
+	if !newStatus {
+		// Going offline. Disconnect from active relays to save resources.
+		peersToClose := make([]peer.ID, 0, len(rm.actives))
+		for pid := range rm.actives {
+			peersToClose = append(peersToClose, pid)
+		}
+		rm.actives = make(map[peer.ID]*relayState) // Clear the map under lock
+		rm.mu.Unlock()
+
+		// Disconnect outside the lock
+		for _, pid := range peersToClose {
+			if err := rm.cfg.Host.Network().ClosePeer(pid); err != nil {
+				logger.Error("[RelayManager] Error closing connection to relay on going offline", "peerID", pid.ShortString(), "error", err)
+			}
+		}
+		// Signal modification after clearing
+		select {
+		case rm.activesModified <- struct{}{}:
+		default:
+		}
+	} else {
+		rm.mu.Unlock()
+		// Coming back online. Trigger an immediate check.
+		if rm.cfg.IsEdge {
+			logger.Info("[RelayManager] Now online. Probing for relays.")
+			go rm.probeAndReplace()
+		} else {
+			logger.Info("[RelayManager] Now online. Maintaining relays.")
+			rm.maintain()
+		}
+	}
 }
 
 // AddRelays adds new relay candidates at runtime.
@@ -191,14 +237,13 @@ func (rm *Manager) SetTarget(target int) {
 
 // Start the background management loop.
 func (rm *Manager) Start() {
+	// The initial, blocking probe has been removed. Startup is now fully asynchronous
+	// and respects the online status from the beginning.
 	rm.wg.Add(1)
 	go func() {
 		defer rm.wg.Done()
 		ticker := time.NewTicker(rm.cfg.CheckInterval)
 		defer ticker.Stop()
-
-		// initial run
-		rm.maintain()
 
 		probeCh := make(<-chan time.Time)
 		if rm.probeTicker != nil {
@@ -210,10 +255,18 @@ func (rm *Manager) Start() {
 			case <-rm.ctx.Done():
 				return
 			case <-ticker.C:
-				rm.maintain()
+				rm.mu.Lock()
+				isOnline := rm.online
+				rm.mu.Unlock()
+				if isOnline {
+					rm.maintain()
+				}
 			case <-probeCh:
-				if rm.cfg.IsEdge {
-					go rm.probeAndReplace() // Run in a separate goroutine to not block maintain loop
+				rm.mu.Lock()
+				isOnline := rm.online
+				rm.mu.Unlock()
+				if isOnline && rm.cfg.IsEdge {
+					go rm.probeAndReplace() // Subsequent probes are async
 				}
 			}
 		}
@@ -595,6 +648,12 @@ func (rm *Manager) probeAndReplace() {
 			logger.Error("[RelayManager-Edge] Error closing connection to replaced relay", "peerID", worstActive.AddrInfo.ID.ShortString(), "error", err)
 		}
 		rm.connectToRelay(bestNonActiveCandidate.pi, bestNonActiveCandidate.rtt)
+	}
+
+	// After a probe cycle, signal that the active list may have been updated.
+	select {
+	case rm.activesModified <- struct{}{}:
+	default: // non-blocking send
 	}
 }
 

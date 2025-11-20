@@ -5,10 +5,6 @@ const (
 	// Protocol multi-stream identifier.
 	ID = "/libp2p/xwing-dilithium-chacha/1.0.0"
 
-	// Framing sizes.
-	maxHandshakeMessageSize = 1 << 18 // for handshake framing
-	maxBufferedBytes        = 1 << 20 // maximum of 1MB internal buffering
-
 	// AEAD encryption parameters.
 	NonceSize      = 12
 	TagSize        = 16

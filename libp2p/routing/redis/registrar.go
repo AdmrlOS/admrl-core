@@ -199,9 +199,18 @@ func (nsr *NodeSelfRegistrar) RegisterCurrentNode() error {
 				// Construct circuit address: /<relayMAddr>/p2p/<relayID>/p2p-circuit/p2p/<circuitDestID>
 				circuitMa, err := shared.CircuitMultiaddr(relayMAddr, rInfo.ID, circuitDestID)
 				if err != nil {
-					logger.Warn("[NodeSelfRegistrar] Failed to create circuit multiaddr",
-						"relayMAddr", relayMAddr, "relayID", rInfo.ID, "destPeerID", circuitDestID, "error", err)
-					continue
+					// Try to strip the /p2p/<ID> component from relayMAddr and retry.
+					// Sometimes relayMAddr encapsulates the peer ID which CircuitMultiaddr might add again.
+					decapsulated, decapErr := ma.NewMultiaddr(strings.Split(relayMAddr.String(), "/p2p/")[0])
+					if decapErr == nil {
+						circuitMa, err = shared.CircuitMultiaddr(decapsulated, rInfo.ID, circuitDestID)
+					}
+
+					if err != nil {
+						logger.Warn("[NodeSelfRegistrar] Failed to create circuit multiaddr",
+							"relayMAddr", relayMAddr, "relayID", rInfo.ID, "destPeerID", circuitDestID, "error", err)
+						continue
+					}
 				}
 				uniqueAddrStrings[circuitMa.String()] = struct{}{}
 			}

@@ -125,6 +125,9 @@ func (ren *RelayEdgeNotifier) updateEdgeRegistrationInRedis(edgeID peer.ID, rela
 	var lastErr error
 	const maxRetries = 3
 	for attempt := 0; attempt < maxRetries; attempt++ {
+		// Add random jitter (0 to 25ms)
+		time.Sleep(time.Duration(rand.Intn(25)) * time.Millisecond)
+
 		// 1. Fetch current data. This must be inside the loop to get the latest version on retry.
 		existingPI, err := ren.manager.GetPeerByID(regCtx, edgeID)
 		currentAddrs := []string{}
@@ -159,13 +162,7 @@ func (ren *RelayEdgeNotifier) updateEdgeRegistrationInRedis(edgeID peer.ID, rela
 			logger.Info("[relay-edge-notifier] Redis transaction conflict on update, retrying...", "edgeID", edgeID, "attempt", attempt+1)
 			if attempt < maxRetries-1 {
 				// Simple backoff 50ms, 100ms...
-				baseBackoff := time.Duration(50*(attempt+1)) * time.Millisecond
-
-				// Add random jitter (0 to 25ms)
-				jitter := time.Duration(rand.Intn(25)) * time.Millisecond
-
-				backoff := baseBackoff + jitter
-				time.Sleep(backoff)
+				time.Sleep(time.Duration(50*(attempt+1)) * time.Millisecond)
 				continue
 			}
 		} else {
@@ -193,23 +190,19 @@ func (ren *RelayEdgeNotifier) handleEdgeDisconnect(edgeID peer.ID, relayAddrs []
 	var lastErr error
 	const maxRetries = 5
 	for attempt := range maxRetries {
+		// Add random jitter (0 to 25ms)
+		time.Sleep(time.Duration(rand.Intn(25)) * time.Millisecond)
+
 		lastErr = ren.manager.RemovePeerAddrs(ctx, edgeID, ren.host.ID(), addrsToRemove)
 		if lastErr == nil {
 			return // Success
 		}
-
 		// Retry only on transaction conflict errors.
 		if strings.Contains(lastErr.Error(), "redis: transaction failed") {
 			logger.Info("[relay-edge-notifier] Redis transaction conflict on update, retrying...", "edgeID", edgeID, "attempt", attempt+1)
 			if attempt < maxRetries-1 {
 				// Simple backoff 50ms, 100ms...
-				baseBackoff := time.Duration(50*(attempt+1)) * time.Millisecond
-
-				// Add random jitter (0 to 25ms)
-				jitter := time.Duration(rand.Intn(25)) * time.Millisecond
-
-				backoff := baseBackoff + jitter
-				time.Sleep(backoff)
+				time.Sleep(time.Duration(50*(attempt+1)) * time.Millisecond)
 				continue
 			}
 		} else {
@@ -242,6 +235,9 @@ func (ren *RelayEdgeNotifier) Connected(_ network.Network, conn network.Conn) {
 	if edgeID == ren.host.ID() {
 		return
 	} // Self connection
+
+	// We need x milliseconds to allow the backend time to write its record to Redis before we check it.
+	time.Sleep(500 * time.Millisecond)
 
 	// Check if the connecting peer is a known backend.
 	checkCtx, cancelCheck := context.WithTimeout(ren.ctx, 2*time.Second)
@@ -381,7 +377,8 @@ func RunRelayNode(ctx context.Context, p2pHost host.Host, gossipTopic *pubsub.To
 	// Consider making limits configurable.
 	resources := getCustomRelayResources()
 	if _, err := relayservice.New(p2pHost, relayservice.WithResources(resources)); err != nil {
-		// if _, err := relayservice.New(p2pHost, relayservice.WithInfiniteLimits()); err != nil {
+		// OR simply use this if you want absolutely no restrictions:
+		// relayservice.WithInfiniteLimits(),
 		logger.Error("[RelayNode] Failed to start circuit relay service", "error", err)
 		return fmt.Errorf("starting circuit relay service: %w", err)
 	} else {
@@ -394,29 +391,28 @@ func RunRelayNode(ctx context.Context, p2pHost host.Host, gossipTopic *pubsub.To
 		s.SetDeadline(time.Now().Add(shared.DefaultNetworkTimeout))
 		reader := bufio.NewReader(s)
 
-		// 1. Read PING from an edge
+		// ... 1. Read PING ...
 		pingLine, err := reader.ReadString('\n')
 		if err != nil {
 			s.Reset()
 			return
 		}
 
-		// 2. Write PONG back
+		// ... 2. Write PONG ...
 		if _, err := s.Write([]byte(pingLine)); err != nil {
 			s.Reset()
 			return
 		}
 
-		// 3. Wait for PANG to measure RTT from the relay's perspective
+		// ... 3. Wait for PANG ...
 		pongSentTime := time.Now()
 		pangLine, err := reader.ReadString('\n')
 		if err != nil {
-			// Not an error; client may not support the 3-way handshake.
 			return
 		}
 		rtt := time.Since(pongSentTime)
 
-		// 4. Validate PANG nonce (optional but recommended)
+		// ... 4. Validate PANG ...
 		trimmedPing := strings.TrimSpace(pingLine)
 		pingParts := strings.Split(trimmedPing, ":")
 		if len(pingParts) < 2 {
@@ -428,11 +424,23 @@ func RunRelayNode(ctx context.Context, p2pHost host.Host, gossipTopic *pubsub.To
 			return // Invalid PANG
 		}
 
-		// 5. Publish latency event to Redis
+		// 5. Publish latency event to Redis, but only for edges.
+		remotePeerID := s.Conn().RemotePeer()
+
+		// FIX: Explicitly verify this is NOT a backend before publishing.
+		// This prevents spamming logs if a backend connects.
+		checkCtx, checkCancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer checkCancel()
+		pi, err := redisManager.GetPeerByID(checkCtx, remotePeerID, shared.RoleBackend)
+		if err == nil && pi != nil {
+			return // It's a backend, ignore.
+		}
+
 		pubCtx, pubCancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer pubCancel()
-		if err := redisManager.PublishLatencyEvent(pubCtx, p2pHost.ID(), s.Conn().RemotePeer(), rtt); err != nil {
-			logger.Warn("[RelayNode][PingHandler] Failed to publish latency event", "error", err)
+		if err := redisManager.PublishLatencyEvent(pubCtx, p2pHost.ID(), remotePeerID, rtt); err != nil {
+			// Use Debug level to avoid spamming logs for transient disconnects/unregistered peers
+			logger.Debug("[RelayNode][PingHandler] Failed to publish latency event", "error", err)
 		}
 	})
 	logger.Info("[RelayNode] Custom Admiral Ping service handler enabled for latency reporting.")
@@ -696,10 +704,11 @@ func (ren *RelayEdgeNotifier) processEdge(edgeID peer.ID, relayAddrs []ma.Multia
 			st.lastSuccessfulPing = time.Now()
 			// NEW: Publish the latency from this active ping
 			go func(rttVal time.Duration) {
+				// FIX: Swallow errors for unregistered devices to prevent log spam during race conditions
 				pubCtx, pubCancel := context.WithTimeout(context.Background(), 5*time.Second)
 				defer pubCancel()
 				if err := ren.manager.PublishLatencyEvent(pubCtx, ren.host.ID(), edgeID, rttVal); err != nil {
-					logger.Warn("[relay-edge-notifier] Failed to publish active ping latency", "edge", edgeID, "rtt", rttVal, "error", err)
+					logger.Debug("[relay-edge-notifier] Failed to publish active ping latency (device likely unregistered)", "edge", edgeID, "error", err)
 				}
 			}(rtt)
 		}

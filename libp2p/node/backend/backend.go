@@ -66,6 +66,8 @@ func RunBackendNode(ctx context.Context, hostForRegistration host.Host, p2pHost 
 	defer selfReg.Close()
 
 	// NOW that the initial registration is complete, we can start the relay manager.
+	// Set Online status ensuring we are in Redis before dialing relays.
+	relayMgr.SetOnline(true)
 	relayMgr.Start()
 	defer relayMgr.Stop()
 
@@ -120,9 +122,10 @@ func manageRelayUpdates(ctx context.Context, redisManager *redis.RedisManager, r
 			}
 
 			relayMgr.UpdateRelayCandidates(updatedRelays)
-			// The target is now set inside UpdateRelayCandidates to prevent a mismatch
-			// between the target count and the actual number of valid candidates.
-			// relayMgr.SetTarget(len(updatedRelays))
+			// Update the target to match the total number of available relays.
+			// This forces the manager to connect to ALL of them.
+			relayMgr.SetTarget(len(updatedRelays))
+
 			logger.Info("[BackendNode] Pushed relay updates to relay manager.", "count_from_redis", len(updatedRelays), "region", region)
 		}
 	}

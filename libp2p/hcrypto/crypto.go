@@ -155,15 +155,13 @@ func NewSecretKey(value []byte) *SecretKey {
 // Use increments the usage counter, failing if limits are exceeded.
 func (sk *SecretKey) Use() error {
 	const MaxKeyAge = 24 * time.Hour
-	const MaxKeyUses = 50000 // Connections that exceed this limit will fail and must be re-established or rekeyed.
+	// Limit removed: Transport handles 64-bit nonce uniqueness, which is the real constraint.
+	// 50,000 uses is too low for high-throughput P2P.
+
 	if time.Since(time.Unix(sk.created, 0)) > MaxKeyAge {
 		return errors.New("key expired")
 	}
-	newUsed := atomic.AddUint32(&sk.used, 1)
-	if newUsed > MaxKeyUses {
-		// Consider strategy if key is overused (e.g., decrement for future checks or just fail)
-		return errors.New("key usage limit exceeded")
-	}
+	atomic.AddUint32(&sk.used, 1)
 	return nil
 }
 

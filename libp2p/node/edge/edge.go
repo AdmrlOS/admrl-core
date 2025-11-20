@@ -23,37 +23,83 @@ import (
 // It starts necessary background processes that will run until the provided context is canceled.
 // The caller is responsible for closing the returned AdmiralEdgeRegistry.
 // It now accepts an optional 'preferredBackendID' to force connection to a specific backend.
-func RunEdgeNode(ctx context.Context, p2pHost host.Host, relaysToUseStatic []peer.AddrInfo, preferredBackendID string) (*edge.AdmiralEdgeRegistry, error) {
+func RunEdgeNode(ctx context.Context, p2pHost host.Host, relaysToUseStatic []peer.AddrInfo, preferredBackendID string, onlineStatus <-chan bool) (*edge.AdmiralEdgeRegistry, error) {
 	logger.Info("[EdgeNode] Starting", "id", p2pHost.ID())
+
 	if len(relaysToUseStatic) == 0 {
-		logger.Warn("[EdgeNode] No static relays configured. Backend discovery might be limited.")
+		return nil, fmt.Errorf("RunEdgeNode requires at least one static relay to function")
 	}
 
-	var relayMgr *relay.Manager
-	var err error
-	if len(relaysToUseStatic) > 0 {
-		cfg := relay.Config{
-			Host: p2pHost, Target: min(len(relaysToUseStatic), 3), // e.g. Target 3 best relays
-			IsEdge: true,
-		}
-		relayMgr, err = relay.NewManager(ctx, cfg, relaysToUseStatic)
-		if err != nil {
-			return nil, fmt.Errorf("edge failed to create relay manager: %w", err)
-		}
-		relayMgr.Start()
-		// Wait for the context to be done, then stop the manager
-		go func() {
-			<-ctx.Done()
-			relayMgr.Stop()
-		}()
+	// First, create and start the relay manager.
+	relayCfg := relay.Config{
+		Host:   p2pHost,
+		Target: min(len(relaysToUseStatic), 3),
+		IsEdge: true,
 	}
-
-	// AdmiralEdgeRegistry for discovering backends. The caller is responsible for closing it.
-	// Pass the preferredBackendID here from the function argument.
-	edgeReg, err := edge.NewAdmiralEdgeRegistry(ctx, p2pHost, relaysToUseStatic, preferredBackendID)
+	relayMgr, err := relay.NewManager(ctx, relayCfg, relaysToUseStatic)
 	if err != nil {
+		return nil, fmt.Errorf("edge failed to create relay manager: %w", err)
+	}
+	relayMgr.Start()
+
+	// Launch a goroutine to stop the manager when the context is done.
+	go func() {
+		<-ctx.Done()
+		relayMgr.Stop()
+	}()
+
+	// Now, create the edge registry, passing it the manager it will use to find relays.
+	edgeReg, err := edge.NewAdmiralEdgeRegistry(ctx, p2pHost, relayMgr, preferredBackendID)
+	if err != nil {
+		// If registry creation fails, we should stop the manager we just started.
+		relayMgr.Stop()
 		return nil, fmt.Errorf("edge failed to create edge registry: %w", err)
 	}
+
+	// Synchronously process the initial online status from the channel.
+	// This prevents a race condition where the caller uses the registry before its
+	// online status has been set by the background goroutine.
+	if onlineStatus != nil {
+		select {
+		case status := <-onlineStatus:
+			logger.Info("[EdgeNode] Setting initial component status", "online", status)
+			relayMgr.SetOnline(status)
+			edgeReg.SetOnline(status)
+		case <-ctx.Done():
+			relayMgr.Stop() // Cleanup before returning
+			return nil, ctx.Err()
+		default:
+			// No initial status was ready; assume offline. Background goroutine will handle changes.
+			logger.Info("[EdgeNode] No initial online status available; starting offline.")
+		}
+	} else {
+		logger.Info("[EdgeNode] No online status channel; setting components to online mode.")
+		relayMgr.SetOnline(true)
+		edgeReg.SetOnline(true)
+	}
+
+	edgeReg.Start() // Start the registry's background processes.
+
+	// This goroutine handles SUBSEQUENT online/offline status transitions.
+	go func() {
+		if onlineStatus == nil {
+			return // Already handled, nothing more to do.
+		}
+
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case newStatus, ok := <-onlineStatus:
+				if !ok {
+					return // channel closed
+				}
+				logger.Info("[EdgeNode] Relaying online status change to components", "online", newStatus)
+				relayMgr.SetOnline(newStatus)
+				edgeReg.SetOnline(newStatus)
+			}
+		}
+	}()
 
 	return edgeReg, nil
 }
