@@ -50,15 +50,15 @@ type CommandResult struct {
 
 // Configuration represents the complete configuration for a container
 type Configuration struct {
-	Identity    DeviceIdentification `json:"ident,omitempty"`
-	Image       string               `json:"image,omitempty"`
-	Command     []string             `json:"command,omitempty"`
-	Environment map[string]string    `json:"env,omitempty"`
-	Mounts      []Mount              `json:"mounts,omitempty"`
-	Options     *Options             `json:"options,omitempty"`
-	Volumes     map[string]Volume    `json:"volumes,omitempty"`
-	Version     int                  `json:"version,omitempty"`
-	UpdatedAt   time.Time            `json:"updatedAt,omitempty"`
+	Identity    *DeviceIdentification `json:"ident,omitempty"`
+	Image       string                `json:"image,omitempty"`
+	Command     []string              `json:"command,omitempty"`
+	Environment map[string]string     `json:"env,omitempty"`
+	Mounts      []Mount               `json:"mounts,omitempty"`
+	Options     *Options              `json:"options,omitempty"`
+	Volumes     map[string]Volume     `json:"volumes,omitempty"`
+	Version     int                   `json:"version,omitempty"`
+	UpdatedAt   time.Time             `json:"updatedAt,omitempty"`
 }
 
 type DeviceIdentification struct {
