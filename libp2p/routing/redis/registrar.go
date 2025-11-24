@@ -245,6 +245,12 @@ func (nsr *NodeSelfRegistrar) refreshLoop() {
 	ticker := time.NewTicker(nsr.refreshRate)
 	defer ticker.Stop()
 
+	// If available, listen to relay manager updates to trigger immediate re-registration.
+	var activeUpdates <-chan struct{}
+	if nsr.relayMgr != nil {
+		activeUpdates = nsr.relayMgr.ActivesModified()
+	}
+
 	for {
 		select {
 		case <-nsr.ctx.Done():
@@ -252,6 +258,18 @@ func (nsr *NodeSelfRegistrar) refreshLoop() {
 			return
 		case <-ticker.C:
 			if err := nsr.RegisterCurrentNode(); err != nil {
+				// Log handled inside RegisterCurrentNode
+			}
+		case <-activeUpdates:
+			// Debounce slightly to allow for multiple rapid updates (e.g. mass disconnect)
+			select {
+			case <-time.After(500 * time.Millisecond):
+			case <-nsr.ctx.Done():
+				return
+			}
+			logger.Info("NodeSelfRegistrar triggered by relay update", "peerID", nsr.id)
+			if err := nsr.RegisterCurrentNode(); err != nil {
+				// Log handled inside RegisterCurrentNode
 			}
 		}
 	}

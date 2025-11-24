@@ -18,6 +18,7 @@ import (
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/libp2p/go-libp2p/core/peerstore"
 	circuit "github.com/libp2p/go-libp2p/p2p/protocol/circuitv2/client"
+	ma "github.com/multiformats/go-multiaddr"
 )
 
 // Config configures the Relay Manager behavior.
@@ -56,21 +57,20 @@ type relayState struct {
 
 // Manager keeps a pool of relays, measures them and maintains N best.
 type Manager struct {
-	cfg    Config
-	ctx    context.Context
-	cancel context.CancelFunc
-	wg     sync.WaitGroup
-	mu     sync.Mutex
-	pool   map[peer.ID]peer.AddrInfo // all known candidates
-	// Use a dedicated map for active relays to allow proper cleanup on disconnect
-	actives         map[peer.ID]*relayState // current active relays
+	cfg             Config
+	ctx             context.Context
+	cancel          context.CancelFunc
+	wg              sync.WaitGroup
+	mu              sync.Mutex
+	pool            map[peer.ID]peer.AddrInfo
+	actives         map[peer.ID]*relayState
 	activesModified chan struct{}
 	probeTicker     *time.Ticker
-	// Channels for libp2p network events
-	connEvtChan <-chan network.Conn
-	// Online status management
-	online bool
+	online          bool
 }
+
+// Ensure Manager implements network.Notifiee to catch disconnects explicitly
+var _ network.Notifiee = (*Manager)(nil)
 
 // NewManager constructs a Manager. initialRelays may be empty.
 func NewManager(ctx context.Context, cfg Config, initial []peer.AddrInfo) (*Manager, error) {
@@ -104,8 +104,11 @@ func NewManager(ctx context.Context, cfg Config, initial []peer.AddrInfo) (*Mana
 		pool:            make(map[peer.ID]peer.AddrInfo),
 		actives:         make(map[peer.ID]*relayState),
 		activesModified: make(chan struct{}, 1),
-		online:          false, // Assume offline by default
+		online:          false,
 	}
+
+	// Register as a Notifiee to handle disconnects immediately
+	rm.cfg.Host.Network().Notify(rm)
 
 	if cfg.IsEdge {
 		// For edges, we use a separate ticker to probe candidates
@@ -484,6 +487,48 @@ func (rm *Manager) maintainForBackend() {
 	default: // non-blocking send
 	}
 
+}
+
+// --- network.Notifiee Implementation ---
+
+func (rm *Manager) Listen(n network.Network, a ma.Multiaddr)         {}
+func (rm *Manager) ListenClose(n network.Network, a ma.Multiaddr)    {}
+func (rm *Manager) Connected(n network.Network, c network.Conn)      {}
+func (rm *Manager) OpenedStream(n network.Network, s network.Stream) {}
+func (rm *Manager) ClosedStream(n network.Network, s network.Stream) {}
+
+// Disconnected is the critical fix for NO_RESERVATION (204).
+// If an active relay disconnects, our reservation is likely invalid on their end.
+// We must clear our internal state immediately so the manager picks a new relay
+// or re-establishes a fresh reservation with this one.
+func (rm *Manager) Disconnected(n network.Network, c network.Conn) {
+	p := c.RemotePeer()
+
+	rm.mu.Lock()
+	defer rm.mu.Unlock()
+
+	// If the peer that disconnected is one of our active relays...
+	if _, ok := rm.actives[p]; ok {
+		// Verify we have zero connections left to this peer
+		if rm.cfg.Host.Network().Connectedness(p) != network.Connected {
+			logger.Info("[RelayManager] Active relay disconnected, invalidating reservation", "peerID", p.ShortString())
+
+			// Remove from active list. This forces 'probeAndReplace' or 'maintain'
+			// to treat it as a fresh candidate and get a NEW reservation.
+			delete(rm.actives, p)
+
+			// Signal that the active list changed
+			select {
+			case rm.activesModified <- struct{}{}:
+			default:
+			}
+
+			// If we are an Edge and online, try to replenish immediately
+			if rm.cfg.IsEdge && rm.online {
+				go rm.probeAndReplace()
+			}
+		}
+	}
 }
 
 // --- Edge Specific Logic ---

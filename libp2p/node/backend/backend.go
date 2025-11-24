@@ -71,22 +71,6 @@ func RunBackendNode(ctx context.Context, hostForRegistration host.Host, p2pHost 
 	relayMgr.Start()
 	defer relayMgr.Stop()
 
-	// Goroutine to trigger a re-registration after the relay manager has had a chance
-	// to find and connect to active relays. This ensures our circuit addresses are
-	// published promptly, fixing the initial empty address list issue.
-	go func() {
-		select {
-		case <-ctx.Done():
-			return
-		// Wait for the first signal that the relay manager has completed a maintenance cycle.
-		case <-relayMgr.ActivesModified():
-			logger.Info("[BackendNode] Relay manager updated active relays, triggering re-registration.")
-			if err := selfReg.RegisterCurrentNode(); err != nil {
-				logger.Warn("[BackendNode] Post-connect re-registration failed", "error", err)
-			}
-		}
-	}()
-
 	// Start a goroutine to periodically refresh the relay list from Redis.
 	go manageRelayUpdates(ctx, redisManager, relayMgr, region)
 

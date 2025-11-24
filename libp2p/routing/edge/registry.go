@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/rand"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -599,6 +600,23 @@ func (aer *AdmiralEdgeRegistry) GetBackendStream(ctx context.Context, proto prot
 			aer.mu.Unlock()
 			logger.Debug("[edge_registry] successfully opened stream to backend", "peerID", targetPeerInfo.ID.ShortString(), "protocol", proto)
 			return stream, nil
+		}
+
+		// --- Catch GOAWAY and Evict Immediately ---
+		// Check common variations of the GOAWAY error string from Yamux/QUIC
+		errStr := strings.ToLower(err.Error())
+		if strings.Contains(errStr, "go away") || strings.Contains(errStr, "goaway") || strings.Contains(errStr, "connection reset") {
+			logger.Warn("[edge_registry] Received fatal transport error (GOAWAY/RESET), forcing immediate eviction",
+				"peerID", targetPeerInfo.ID.ShortString(), "error", err)
+
+			aer.mu.Lock()
+			// Force max failures to ensure immediate removal
+			if stat, exists := aer.stats[targetPeerInfo.ID]; exists {
+				stat.failures = shared.MaxPeerFailures + 1
+			}
+			// Explicitly close the connection on our side to clean up state
+			aer.h.Network().ClosePeer(targetPeerInfo.ID)
+			aer.mu.Unlock()
 		}
 
 		// Failure case
