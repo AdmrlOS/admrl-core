@@ -21,6 +21,9 @@ type ContainerMessage struct {
 
 	// The result of a command execution.
 	Result *CommandResult `json:"result,omitempty"`
+
+	// Backend -> Edge to request the current configuration object
+	Request string `json:"request,omitempty"`
 }
 
 // ContainerCommand represents an action to be taken on a container.
@@ -47,14 +50,21 @@ type CommandResult struct {
 
 // Configuration represents the complete configuration for a container
 type Configuration struct {
-	Image       string            `json:"image,omitempty"`
-	Command     []string          `json:"command,omitempty"`
-	Environment map[string]string `json:"env,omitempty"`
-	Mounts      []Mount           `json:"mounts,omitempty"`
-	Options     *Options          `json:"options,omitempty"`
-	Volumes     map[string]Volume `json:"volumes,omitempty"`
-	Version     int               `json:"version,omitempty"`
-	UpdatedAt   time.Time         `json:"updatedAt,omitempty"`
+	Identity    DeviceIdentification `json:"ident,omitempty"`
+	Image       string               `json:"image,omitempty"`
+	Command     []string             `json:"command,omitempty"`
+	Environment map[string]string    `json:"env,omitempty"`
+	Mounts      []Mount              `json:"mounts,omitempty"`
+	Options     *Options             `json:"options,omitempty"`
+	Volumes     map[string]Volume    `json:"volumes,omitempty"`
+	Version     int                  `json:"version,omitempty"`
+	UpdatedAt   time.Time            `json:"updatedAt,omitempty"`
+}
+
+type DeviceIdentification struct {
+	DeviceId string
+	OrgId    string
+	FleetId  string
 }
 
 // Mount represents a file system mount configuration
