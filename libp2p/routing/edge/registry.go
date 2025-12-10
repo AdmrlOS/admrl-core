@@ -25,9 +25,10 @@ import (
 )
 
 type peerStat struct {
-	pi       peer.AddrInfo
-	failures int
-	lastRTT  time.Duration
+	pi            peer.AddrInfo
+	failures      int
+	lastRTT       time.Duration
+	lastCheckTime time.Time
 }
 
 type Delta struct {
@@ -45,14 +46,18 @@ type AdmiralEdgeRegistry struct {
 	mu                 sync.Mutex
 	stats              map[peer.ID]*peerStat
 	relayMgr           *relay.Manager
-	activeBackendPID   peer.ID // The ID of the currently preferred backend, to keep connection warm.
-	preferredBackendID peer.ID // New field for development override
+	activeBackendPID   peer.ID
+	preferredBackendID peer.ID
 
 	// Online status management
-	online bool
+	online               bool
+	lastOnlineTransition time.Time
 
 	initialFetchDone chan struct{}
 	initialFetchOnce sync.Once
+
+	// Recovery tracking
+	recoveryInProgress bool
 }
 
 // NewAdmiralEdgeRegistry now accepts an optional preferredBackendID.
@@ -68,7 +73,7 @@ func NewAdmiralEdgeRegistry(ctx context.Context, h host.Host, relayMgr *relay.Ma
 		stats:            make(map[peer.ID]*peerStat),
 		relayMgr:         relayMgr,
 		activeBackendPID: "",
-		online:           false, // Assume offline by default
+		online:           false,
 		initialFetchDone: make(chan struct{}),
 	}
 
@@ -94,7 +99,6 @@ func NewAdmiralEdgeRegistry(ctx context.Context, h host.Host, relayMgr *relay.Ma
 	}
 	er.ps = ps
 
-	// Do not start background loops here. Defer to Start().
 	return er, nil
 }
 
@@ -103,7 +107,6 @@ func (aer *AdmiralEdgeRegistry) Start() {
 	topic, err := aer.ps.Join(shared.GossipTopic)
 	if err != nil {
 		logger.Error("[edge_registry] failed to join gossip topic, not starting background tasks", "error", err)
-		// Close the initial fetch channel to unblock any waiters, signaling failure.
 		aer.initialFetchOnce.Do(func() { close(aer.initialFetchDone) })
 		return
 	}
@@ -125,41 +128,146 @@ func (aer *AdmiralEdgeRegistry) Start() {
 // SetOnline sets the registry's connectivity state and triggers relevant actions.
 func (aer *AdmiralEdgeRegistry) SetOnline(newStatus bool) {
 	aer.mu.Lock()
-	if aer.online == newStatus {
+	wasOnline := aer.online
+	if wasOnline == newStatus {
 		aer.mu.Unlock()
 		return
 	}
 
 	aer.online = newStatus
-	logger.Info("[edge_registry] Online status set externally", "online", newStatus)
+	aer.lastOnlineTransition = time.Now()
+	logger.Info("[edge_registry] Online status changed", "online", newStatus, "wasOnline", wasOnline)
 
 	if !newStatus {
-		// Going offline. Clear known backends.
+		// === GOING OFFLINE ===
+		// Clear all state - it's stale now
+		logger.Info("[edge_registry] Going offline - clearing all backend state", "backendCount", len(aer.stats))
 		aer.stats = make(map[peer.ID]*peerStat)
 		aer.activeBackendPID = ""
-		// Unblock any waiters. They will get an "offline" error or find an empty table.
+		aer.recoveryInProgress = false
+
+		// Unblock any waiters
 		aer.initialFetchOnce.Do(func() { close(aer.initialFetchDone) })
+		aer.mu.Unlock()
 	} else {
-		// Coming back online. Reset for a new fetch.
+		// === COMING ONLINE ===
+		// Reset for a new fetch
 		aer.initialFetchDone = make(chan struct{})
 		aer.initialFetchOnce = sync.Once{}
-		go aer.initialFetchRoutine()
+		aer.recoveryInProgress = true
+		aer.mu.Unlock()
+
+		logger.Info("[edge_registry] Coming online - starting recovery")
+		go aer.aggressiveRecovery()
 	}
-	aer.mu.Unlock()
 }
 
-func (aer *AdmiralEdgeRegistry) initialFetchRoutine() {
-	// This function ensures the initial fetch happens once and signals when done.
-	defer aer.initialFetchOnce.Do(func() { close(aer.initialFetchDone) })
+// aggressiveRecovery attempts to fetch the backend table multiple times with increasing delays
+func (aer *AdmiralEdgeRegistry) aggressiveRecovery() {
+	const (
+		maxAttempts   = 5
+		initialDelay  = 1 * time.Second
+		maxDelay      = 10 * time.Second
+		relayWaitTime = 15 * time.Second // Max time to wait for relays
+		fetchTimeout  = 20 * time.Second
+	)
 
-	if err := aer.fetchInitialTable(); err != nil {
-		logger.Warn("[edge_registry] initial table fetch error", "error", err)
-		// even on error, we unblock waiters. they will find an empty table.
-	} else {
+	// First, wait for at least one relay to become active
+	logger.Info("[edge_registry] Recovery: waiting for relay manager to have active relays...")
+
+	relayWaitCtx, relayWaitCancel := context.WithTimeout(aer.ctx, relayWaitTime)
+	defer relayWaitCancel()
+
+	ticker := time.NewTicker(500 * time.Millisecond)
+	defer ticker.Stop()
+
+	relayFound := false
+	for !relayFound {
+		select {
+		case <-aer.ctx.Done():
+			aer.finishRecovery(false)
+			return
+		case <-relayWaitCtx.Done():
+			logger.Warn("[edge_registry] Recovery: timed out waiting for relays")
+			// Continue anyway - gossip might help
+			relayFound = true
+		case <-aer.relayMgr.ActivesModified():
+			if len(aer.relayMgr.GetActive()) > 0 {
+				relayFound = true
+				logger.Info("[edge_registry] Recovery: relay manager has active relays")
+			}
+		case <-ticker.C:
+			if len(aer.relayMgr.GetActive()) > 0 {
+				relayFound = true
+				logger.Info("[edge_registry] Recovery: relay manager has active relays (poll)")
+			}
+		}
+	}
+
+	// Now attempt to fetch the backend table
+	delay := initialDelay
+	for attempt := 1; attempt <= maxAttempts; attempt++ {
 		aer.mu.Lock()
-		count := len(aer.stats)
+		if !aer.online {
+			aer.recoveryInProgress = false
+			aer.mu.Unlock()
+			logger.Info("[edge_registry] Recovery aborted - went offline")
+			return
+		}
 		aer.mu.Unlock()
-		logger.Info("[edge_registry] discovered backends from initial fetch", "count", count)
+
+		logger.Info("[edge_registry] Recovery: fetching backend table", "attempt", attempt)
+
+		fetchCtx, fetchCancel := context.WithTimeout(aer.ctx, fetchTimeout)
+		stats, err := aer.fetchTableFromRelays(fetchCtx)
+		fetchCancel()
+
+		if err == nil && len(stats) > 0 {
+			aer.mu.Lock()
+			aer.stats = stats
+			backendCount := len(stats)
+			aer.mu.Unlock()
+
+			logger.Info("[edge_registry] Recovery: successfully fetched backends", "count", backendCount)
+			aer.finishRecovery(true)
+			return
+		}
+
+		if err != nil {
+			logger.Warn("[edge_registry] Recovery: fetch failed", "attempt", attempt, "error", err)
+		} else {
+			logger.Warn("[edge_registry] Recovery: fetch returned empty table", "attempt", attempt)
+		}
+
+		// Exponential backoff
+		select {
+		case <-aer.ctx.Done():
+			aer.finishRecovery(false)
+			return
+		case <-time.After(delay):
+		}
+		delay = time.Duration(float64(delay) * 1.5)
+		if delay > maxDelay {
+			delay = maxDelay
+		}
+	}
+
+	logger.Warn("[edge_registry] Recovery: failed after max attempts, will rely on gossip")
+	aer.finishRecovery(false)
+}
+
+func (aer *AdmiralEdgeRegistry) finishRecovery(success bool) {
+	aer.mu.Lock()
+	aer.recoveryInProgress = false
+	aer.mu.Unlock()
+
+	// Always close the channel to unblock waiters
+	aer.initialFetchOnce.Do(func() { close(aer.initialFetchDone) })
+
+	if success {
+		logger.Info("[edge_registry] Recovery completed successfully")
+	} else {
+		logger.Warn("[edge_registry] Recovery completed with failures - gossip will supplement")
 	}
 }
 
@@ -168,18 +276,11 @@ func (aer *AdmiralEdgeRegistry) listenGossip() {
 	for {
 		msg, err := aer.sub.Next(aer.ctx)
 		if err != nil {
-			if aer.ctx.Err() != nil { // Context cancelled
-				logger.Info("[edge_registry] gossip listener stopping", "reason", aer.ctx.Err())
-				return
-			}
-			// Also gracefully exit if the subscription is closed, which results in context.Canceled.
-			if errors.Is(err, context.Canceled) {
-				logger.Info("[edge_registry] gossip listener stopping: subscription closed")
+			if aer.ctx.Err() != nil || errors.Is(err, context.Canceled) {
+				logger.Info("[edge_registry] gossip listener stopping")
 				return
 			}
 			logger.Error("[edge_registry] error reading from pubsub subscription", "error", err)
-			// Potential brief sleep here before retrying or specific error handling.
-			// If sub.Next returns an error frequently, it might indicate a deeper issue.
 			continue
 		}
 
@@ -187,7 +288,7 @@ func (aer *AdmiralEdgeRegistry) listenGossip() {
 		isOnline := aer.online
 		aer.mu.Unlock()
 		if !isOnline {
-			continue // Drop gossip messages while offline
+			continue
 		}
 
 		if msg.ReceivedFrom == aer.h.ID() {
@@ -199,6 +300,7 @@ func (aer *AdmiralEdgeRegistry) listenGossip() {
 			logger.Warn("[edge_registry] failed to unmarshal delta", "error", err)
 			continue
 		}
+
 		aer.mu.Lock()
 		switch d.Type {
 		case "add":
@@ -207,10 +309,9 @@ func (aer *AdmiralEdgeRegistry) listenGossip() {
 				ps.pi.Addrs = shared.UniqueAddrs(append(ps.pi.Addrs, d.Peer.Addrs...))
 				logger.Info("[edge_registry] UPDATED peer (addrs added)", "peerID", d.Peer.ID.ShortString(), "addrCount", len(ps.pi.Addrs))
 			} else {
-				aer.stats[d.Peer.ID] = &peerStat{pi: d.Peer}
-				logger.Info("[edge_registry] ADD new peer", "peerID", d.Peer.ID.ShortString(), "addrCount", len(d.Peer.Addrs))
+				aer.stats[d.Peer.ID] = &peerStat{pi: d.Peer, lastCheckTime: time.Now()}
+				logger.Info("[edge_registry] ADD new peer via gossip", "peerID", d.Peer.ID.ShortString(), "addrCount", len(d.Peer.Addrs))
 			}
-			// Ensure peerstore is updated with any new addresses
 			aer.h.Peerstore().AddAddrs(d.Peer.ID, aer.stats[d.Peer.ID].pi.Addrs, peerstore.PermanentAddrTTL)
 		case "remove":
 			if _, ok := aer.stats[d.Peer.ID]; ok {
@@ -219,11 +320,11 @@ func (aer *AdmiralEdgeRegistry) listenGossip() {
 					aer.activeBackendPID = ""
 					logger.Warn("[edge_registry] Active backend removed via gossip", "peerID", d.Peer.ID.ShortString())
 				}
-				if aer.preferredBackendID == d.Peer.ID { // Clear preferred if it was removed
+				if aer.preferredBackendID == d.Peer.ID {
 					aer.preferredBackendID = ""
-					logger.Warn("[edge_registry] Preferred backend removed via gossip:", "peerID", d.Peer.ID.ShortString())
+					logger.Warn("[edge_registry] Preferred backend removed via gossip", "peerID", d.Peer.ID.ShortString())
 				}
-				logger.Info("[edge_registry] REM peer", "peerID", d.Peer.ID.ShortString(), "remaining", len(aer.stats))
+				logger.Info("[edge_registry] REM peer via gossip", "peerID", d.Peer.ID.ShortString(), "remaining", len(aer.stats))
 			}
 		default:
 			logger.Warn("[edge_registry] unknown delta type", "type", d.Type)
@@ -235,39 +336,30 @@ func (aer *AdmiralEdgeRegistry) listenGossip() {
 func (aer *AdmiralEdgeRegistry) fetchInitialTable() error {
 	logger.Info("[edge_registry] waiting for active relays to fetch initial backend table...")
 
-	// Wait for the relay manager to find at least one relay.
-	// This makes startup more robust, especially after network disconnections.
-	ctx, cancel := context.WithTimeout(aer.ctx, 1*time.Minute)
+	ctx, cancel := context.WithTimeout(aer.ctx, 30*time.Second) // Reduced from 1 minute
 	defer cancel()
 
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 
 	for {
-		// Check if we have active relays.
 		if len(aer.relayMgr.GetActive()) > 0 {
 			break
 		}
-		// If not, wait for the manager to signal an update or for timeout.
 		select {
 		case <-aer.relayMgr.ActivesModified():
-			// Relay manager signaled an update, re-check the loop condition.
 			continue
 		case <-ticker.C:
-			// Polling check
 			continue
 		case <-ctx.Done():
-			// If we time out, it's not a fatal error, as gossip may still
-			// provide backends. But we should log it.
 			return fmt.Errorf("timed out waiting for active relays: %w", ctx.Err())
 		case <-aer.ctx.Done():
-			// If the registry itself is shutting down, stop trying.
 			return aer.ctx.Err()
 		}
 	}
 
 	logger.Info("[edge_registry] fetching initial backend table from relays...")
-	stats, err := aer.fetchTableFromRelays(aer.ctx) // Now a method
+	stats, err := aer.fetchTableFromRelays(aer.ctx)
 	if err != nil {
 		return err
 	}
@@ -280,9 +372,12 @@ func (aer *AdmiralEdgeRegistry) fetchInitialTable() error {
 func (aer *AdmiralEdgeRegistry) fetchTableFromRelays(ctx context.Context) (map[peer.ID]*peerStat, error) {
 	fetchedStats := make(map[peer.ID]*peerStat)
 	var wg sync.WaitGroup
-	var mu sync.Mutex // To protect fetchedStats during concurrent writes
+	var mu sync.Mutex
 
 	activeRelays := aer.relayMgr.GetActive()
+	if len(activeRelays) == 0 {
+		return fetchedStats, errors.New("no active relays available")
+	}
 
 	for _, relay := range activeRelays {
 		wg.Add(1)
@@ -308,13 +403,14 @@ func (aer *AdmiralEdgeRegistry) fetchTableFromRelays(ctx context.Context) (map[p
 				logger.Warn("[edge_registry] table decode failed", "relayID", r.ID.ShortString(), "error", err)
 				return
 			}
+
 			mu.Lock()
 			for _, pi := range list {
-				pi.Addrs = shared.UniqueAddrs(pi.Addrs) // Sanitize addresses first
+				pi.Addrs = shared.UniqueAddrs(pi.Addrs)
 				if existing, ok := fetchedStats[pi.ID]; ok {
 					existing.pi.Addrs = shared.UniqueAddrs(append(existing.pi.Addrs, pi.Addrs...))
 				} else {
-					fetchedStats[pi.ID] = &peerStat{pi: pi}
+					fetchedStats[pi.ID] = &peerStat{pi: pi, lastCheckTime: time.Now()}
 				}
 				aer.h.Peerstore().AddAddrs(pi.ID, fetchedStats[pi.ID].pi.Addrs, peerstore.PermanentAddrTTL)
 			}
@@ -326,72 +422,84 @@ func (aer *AdmiralEdgeRegistry) fetchTableFromRelays(ctx context.Context) (map[p
 
 	if len(fetchedStats) == 0 && len(activeRelays) > 0 {
 		logger.Warn("[edge_registry] no backends found from any relay during table fetch")
-		// Not returning an error, as gossip might still provide peers.
 	}
 	return fetchedStats, nil
 }
 
-// This method now directly updates the peer's RTT and failure count.
 func (aer *AdmiralEdgeRegistry) performHealthCheck(pid peer.ID) (time.Duration, error) {
-	// The context passed to PingPeer should be derived from aer.ctx or be short-lived.
-	// EdgePingTimeout is used internally by PingPeer.
-	// We use aer.ctx here to ensure the ping operation is cancelled if the registry itself is closing.
-	rtt, err := core.PingPeer(aer.ctx, aer.h, pid) // Use the new generic PingPeer
+	rtt, err := core.PingPeer(aer.ctx, aer.h, pid)
 	if err != nil {
 		return 0, fmt.Errorf("AdmiralPing to %s failed: %w", pid.ShortString(), err)
 	}
 	return rtt, nil
 }
+
 func (aer *AdmiralEdgeRegistry) pingLoop() {
 	ticker := time.NewTicker(shared.EdgePingInterval)
 	defer ticker.Stop()
-	refreshTableTicker := time.NewTicker(shared.EdgeTableRefreshInterval)
-	defer refreshTableTicker.Stop()
+
+	// Faster refresh ticker during recovery or when empty
+	fastRefreshTicker := time.NewTicker(10 * time.Second)
+	defer fastRefreshTicker.Stop()
 
 	for {
 		select {
 		case <-aer.ctx.Done():
 			logger.Info("[edge_registry] ping loop stopping.")
 			return
-		case <-refreshTableTicker.C:
+
+		case <-fastRefreshTicker.C:
 			aer.mu.Lock()
-			shouldRefresh := len(aer.stats) == 0
-			isOnline := aer.online
+			shouldRefresh := (len(aer.stats) == 0 || aer.recoveryInProgress) && aer.online
 			aer.mu.Unlock()
-			if isOnline && shouldRefresh && len(aer.relayMgr.GetActive()) > 0 {
-				logger.Info("[edge_registry] no peers known, re-fetching table...")
-				if err := aer.fetchInitialTable(); err != nil {
-					logger.Error("[edge_registry] table refresh failed", "error", err)
-				} else {
-					logger.Info("[edge_registry] refreshed table", "peerCount", len(aer.stats))
+
+			if shouldRefresh && len(aer.relayMgr.GetActive()) > 0 {
+				logger.Info("[edge_registry] fast refresh: attempting to fetch backends...")
+				stats, err := aer.fetchTableFromRelays(aer.ctx)
+				if err == nil && len(stats) > 0 {
+					aer.mu.Lock()
+					// Merge, don't replace (in case gossip added some)
+					for pid, stat := range stats {
+						if _, exists := aer.stats[pid]; !exists {
+							aer.stats[pid] = stat
+						}
+					}
+					aer.mu.Unlock()
+					logger.Info("[edge_registry] fast refresh: got backends", "count", len(stats))
 				}
 			}
+
 		case <-ticker.C:
-			// prepare a retry tracker
+			aer.mu.Lock()
+			isOnline := aer.online
+			aer.mu.Unlock()
+
+			if !isOnline {
+				continue
+			}
+
 			tried := make(map[peer.ID]struct{})
 
-			// up to MaxPingRetries attempts per tick
 			for range shared.MaxPingRetries {
-				// pick under lock, but do NOT hold it through the ping
 				aer.mu.Lock()
 				if !aer.online {
 					aer.mu.Unlock()
-					break // Stop pinging if we are offline
+					break
 				}
 				ps, _ := aer.selectPeerToPing(aer.stats, tried)
 				aer.mu.Unlock()
+
 				if ps == nil {
 					break
 				}
 				tried[ps.pi.ID] = struct{}{}
 
-				// perform the actual health check
 				rtt, err := aer.performHealthCheck(ps.pi.ID)
 
 				aer.mu.Lock()
-				// re-fetch canonical stat in case of concurrent updates
 				canonical, exists := aer.stats[ps.pi.ID]
 				if exists {
+					canonical.lastCheckTime = time.Now()
 					if err != nil {
 						canonical.failures++
 						if canonical.failures >= shared.MaxPeerFailures {
@@ -400,26 +508,15 @@ func (aer *AdmiralEdgeRegistry) pingLoop() {
 								aer.activeBackendPID = ""
 								logger.Warn("[edge_registry] Evicting active backend due to health check failures", "peerID", ps.pi.ID.ShortString())
 							}
-							if ps.pi.ID == aer.preferredBackendID { // Clear preferred if it fails health checks
+							if ps.pi.ID == aer.preferredBackendID {
 								aer.preferredBackendID = ""
 								logger.Warn("[edge_registry] Evicting preferred backend due to health check failures", "peerID", ps.pi.ID.ShortString())
 							}
-							logger.Warn("[edge_registry] removing peer after failures",
-								"peerID", ps.pi.ID.ShortString(), "failures", canonical.failures)
+							logger.Warn("[edge_registry] removing peer after failures", "peerID", ps.pi.ID.ShortString(), "failures", canonical.failures)
 
-							// If we just evicted the last known backend, trigger a refresh immediately.
 							if len(aer.stats) == 0 {
-								logger.Info("[edge_registry] Last known backend evicted by ping loop. Triggering immediate table refresh.")
-								go func() {
-									if err := aer.fetchInitialTable(); err != nil {
-										logger.Error("[edge_registry] Immediate table refresh from ping loop failed", "error", err)
-									} else {
-										aer.mu.Lock()
-										count := len(aer.stats)
-										aer.mu.Unlock()
-										logger.Info("[edge_registry] Immediate table refresh from ping loop completed", "new_backend_count", count)
-									}
-								}()
+								logger.Info("[edge_registry] Last known backend evicted. Triggering immediate refresh.")
+								go aer.triggerImmediateRefresh()
 							}
 						}
 					} else {
@@ -430,19 +527,38 @@ func (aer *AdmiralEdgeRegistry) pingLoop() {
 				aer.mu.Unlock()
 
 				if err == nil {
-					break // stop retrying on success
+					break
 				}
 			}
 		}
 	}
 }
 
-func (aer *AdmiralEdgeRegistry) selectPeerToPing(
-	currentStats map[peer.ID]*peerStat, // Pass snapshot
-	tried map[peer.ID]struct{},
-) (*peerStat, bool) {
-	// This logic is mostly the same as the original selectPeer
-	// but operates on the passed-in currentStats snapshot.
+func (aer *AdmiralEdgeRegistry) triggerImmediateRefresh() {
+	if len(aer.relayMgr.GetActive()) == 0 {
+		logger.Warn("[edge_registry] Cannot refresh - no active relays")
+		return
+	}
+
+	stats, err := aer.fetchTableFromRelays(aer.ctx)
+	if err != nil {
+		logger.Error("[edge_registry] Immediate refresh failed", "error", err)
+		return
+	}
+
+	aer.mu.Lock()
+	for pid, stat := range stats {
+		if _, exists := aer.stats[pid]; !exists {
+			aer.stats[pid] = stat
+		}
+	}
+	count := len(aer.stats)
+	aer.mu.Unlock()
+
+	logger.Info("[edge_registry] Immediate refresh completed", "backendCount", count)
+}
+
+func (aer *AdmiralEdgeRegistry) selectPeerToPing(currentStats map[peer.ID]*peerStat, tried map[peer.ID]struct{}) (*peerStat, bool) {
 	candidates := make([]*peerStat, 0, len(currentStats))
 	for _, ps := range currentStats {
 		if ps.failures >= shared.MaxPeerFailures {
@@ -457,6 +573,7 @@ func (aer *AdmiralEdgeRegistry) selectPeerToPing(
 		return nil, false
 	}
 
+	// Prioritize peers that haven't been checked recently
 	withRTT := make([]*peerStat, 0, len(candidates))
 	noRTT := make([]*peerStat, 0, len(candidates))
 	for _, ps := range candidates {
@@ -467,61 +584,51 @@ func (aer *AdmiralEdgeRegistry) selectPeerToPing(
 		}
 	}
 
-	// FIX: Prioritize checking peers with no RTT to discover them.
+	// Prioritize unknown peers
 	if len(noRTT) > 0 {
 		idx := rand.Intn(len(noRTT))
 		return noRTT[idx], true
 	}
 
-	// Original logic was here, now moved below.
 	if len(withRTT) > 0 {
 		sort.Slice(withRTT, func(i, j int) bool {
 			return withRTT[i].lastRTT < withRTT[j].lastRTT
 		})
-		// For health-checking, checking the best peer isn't ideal,
-		// but we'll retain this part of the logic since GetBackendStream also uses it.
-		// The main bug was the lack of prioritization for unknown peers.
 		return withRTT[0], true
 	}
 
-	return nil, false // Should not happen if candidates is not empty
+	return nil, false
 }
 
-// GetBackendPeer selects the best available backend peer based on current stats, excluding any peers in the `exclude` map.
-// It prioritizes a recently successful 'active' backend if not excluded, and falls back to selecting
-// the one with the best RTT from the healthy pool.
+// GetBackendPeer selects the best available backend peer.
 func (aer *AdmiralEdgeRegistry) GetBackendPeer(exclude map[peer.ID]struct{}) (peer.AddrInfo, error) {
 	aer.mu.Lock()
 	defer aer.mu.Unlock()
+
 	if exclude == nil {
 		exclude = make(map[peer.ID]struct{})
 	}
 
-	// If a preferredBackendID is set, always try to use it if not excluded and healthy.
+	// Check preferred backend first
 	if aer.preferredBackendID != "" {
 		if _, isExcluded := exclude[aer.preferredBackendID]; !isExcluded {
 			if stat, ok := aer.stats[aer.preferredBackendID]; ok && stat.failures < shared.MaxPeerFailures {
 				logger.Debug("[edge_registry] GetBackendPeer: using preferred backend", "peerID", aer.preferredBackendID.ShortString())
-				aer.activeBackendPID = aer.preferredBackendID // Make it active if it's preferred
+				aer.activeBackendPID = aer.preferredBackendID
 				return stat.pi, nil
 			} else if ok {
-				logger.Warn("[edge_registry] Preferred backend found but unhealthy or excluded", "peerID", aer.preferredBackendID.ShortString(), "failures", stat.failures, "isExcluded", isExcluded)
-				// Add preferredBackendID to exclude list for fallback selection
+				logger.Warn("[edge_registry] Preferred backend unhealthy", "peerID", aer.preferredBackendID.ShortString(), "failures", stat.failures)
 				exclude[aer.preferredBackendID] = struct{}{}
 			} else {
-				logger.Warn("[edge_registry] Preferred backend not found in registry yet. Skipping for this selection.", "peerID", aer.preferredBackendID.ShortString())
-				// Add preferredBackendID to exclude list for fallback selection, so we don't pick it in selectPeerToPing if not yet in stats.
+				logger.Warn("[edge_registry] Preferred backend not found in registry", "peerID", aer.preferredBackendID.ShortString())
 				exclude[aer.preferredBackendID] = struct{}{}
 			}
-		} else {
-			logger.Debug("[edge_registry] Preferred backend explicitly excluded", "peerID", aer.preferredBackendID.ShortString())
 		}
 	}
 
 	var selectedPeer *peerStat
 
-	// 1. Check if we have an active backend and if it's still valid and not excluded.
-	// Only use active if no preferredBackendID is actively being used or preferred is unhealthy/excluded.
+	// Check current active backend
 	if aer.activeBackendPID != "" {
 		if _, isExcluded := exclude[aer.activeBackendPID]; !isExcluded {
 			if stat, ok := aer.stats[aer.activeBackendPID]; ok && stat.failures < shared.MaxPeerFailures {
@@ -531,160 +638,131 @@ func (aer *AdmiralEdgeRegistry) GetBackendPeer(exclude map[peer.ID]struct{}) (pe
 		}
 	}
 
-	// 2. If no candidate from active peer (or preferred peer failed), select a new one from the pool.
+	// Select new peer if needed
 	if selectedPeer == nil {
-		// Pass the `exclude` map which now might contain the preferredBackendID if it was unhealthy/excluded.
 		ps, ok := aer.selectPeerToPing(aer.stats, exclude)
 		if !ok {
-			return peer.AddrInfo{}, errors.New("shared.EdgeRegistry: no healthy backends available to select")
+			return peer.AddrInfo{}, errors.New("shared.EdgeRegistry: no healthy backends available")
 		}
 		selectedPeer = ps
 		logger.Debug("[edge_registry] GetBackendPeer: selected new candidate", "peerID", selectedPeer.pi.ID.ShortString(), "rtt", selectedPeer.lastRTT)
 	}
 
-	aer.activeBackendPID = selectedPeer.pi.ID // Ensure activeBackendPID is updated
+	aer.activeBackendPID = selectedPeer.pi.ID
 	return selectedPeer.pi, nil
 }
 
-// GetBackendStream attempts to open a stream to a healthy backend peer for the given protocol.
-// It will try multiple backends if initial attempts fail, until it succeeds or runs out of healthy peers.
+// GetBackendStream attempts to open a stream to a healthy backend peer.
 func (aer *AdmiralEdgeRegistry) GetBackendStream(ctx context.Context, proto protocol.ID) (network.Stream, error) {
 	aer.mu.Lock()
 	isOnline := aer.online
 	fetchDoneCh := aer.initialFetchDone
+	hasData := len(aer.stats) > 0
 	aer.mu.Unlock()
 
 	if !isOnline {
 		return nil, errors.New("edge node is offline")
 	}
 
-	// Wait for the initial fetch to have completed before we attempt to find a peer.
-	select {
-	case <-fetchDoneCh:
-		// initial fetch is done, proceed.
-	case <-ctx.Done():
-		return nil, ctx.Err()
+	// FIX: Only wait if we have NO data
+	if !hasData {
+		select {
+		case <-fetchDoneCh:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(30 * time.Second):
+			logger.Warn("[edge_registry] Timed out waiting for initial fetch, proceeding anyway")
+		}
 	}
 
 	tried := make(map[peer.ID]struct{})
 	var lastErr error
+	const maxAttempts = 5
 
-	for {
-		// 1. Select a backend peer to try, excluding ones we've already tried.
+	for attempt := 0; attempt < maxAttempts; attempt++ {
 		targetPeerInfo, err := aer.GetBackendPeer(tried)
 		if err != nil {
 			if lastErr != nil {
-				return nil, fmt.Errorf("no healthy backends available after multiple attempts; last error: %w", lastErr)
+				return nil, fmt.Errorf("no healthy backends after %d attempts; last error: %w", attempt, lastErr)
 			}
-			return nil, err // No peers available at all
+			return nil, err
 		}
 
-		// Mark this peer as tried for this session
 		tried[targetPeerInfo.ID] = struct{}{}
 
-		// 2. Attempt to open a stream.
 		sCtx, cancel := context.WithTimeout(ctx, shared.DefaultNetworkTimeout)
-
-		logger.Debug("[edge_registry] attempting to open stream to backend", "peerID", targetPeerInfo.ID.ShortString(), "protocol", proto)
+		logger.Debug("[edge_registry] attempting stream to backend", "peerID", targetPeerInfo.ID.ShortString(), "protocol", proto, "attempt", attempt+1)
 		stream, err := aer.h.NewStream(sCtx, targetPeerInfo.ID, proto)
-		cancel() // Release resources from WithTimeout context
+		cancel()
 
 		if err == nil {
-			// Success! Set this as the new active backend and return the stream.
 			aer.mu.Lock()
 			aer.activeBackendPID = targetPeerInfo.ID
-			// Also reset failure count on success, though ping loop also does this.
 			if stat, ok := aer.stats[targetPeerInfo.ID]; ok {
 				stat.failures = 0
 			}
 			aer.mu.Unlock()
-			logger.Debug("[edge_registry] successfully opened stream to backend", "peerID", targetPeerInfo.ID.ShortString(), "protocol", proto)
+			logger.Debug("[edge_registry] successfully opened stream", "peerID", targetPeerInfo.ID.ShortString())
 			return stream, nil
 		}
 
-		// --- Catch GOAWAY and Evict Immediately ---
-		// Check common variations of the GOAWAY error string from Yamux/QUIC
+		// Handle fatal errors
 		errStr := strings.ToLower(err.Error())
-		if strings.Contains(errStr, "go away") || strings.Contains(errStr, "goaway") || strings.Contains(errStr, "connection reset") {
-			logger.Warn("[edge_registry] Received fatal transport error (GOAWAY/RESET), forcing immediate eviction",
-				"peerID", targetPeerInfo.ID.ShortString(), "error", err)
+		isFatal := strings.Contains(errStr, "go away") ||
+			strings.Contains(errStr, "goaway") ||
+			strings.Contains(errStr, "connection reset") ||
+			strings.Contains(errStr, "no reservation")
 
+		if isFatal {
+			logger.Warn("[edge_registry] Fatal transport error, forcing eviction", "peerID", targetPeerInfo.ID.ShortString(), "error", err)
 			aer.mu.Lock()
-			// Force max failures to ensure immediate removal
 			if stat, exists := aer.stats[targetPeerInfo.ID]; exists {
 				stat.failures = shared.MaxPeerFailures + 1
 			}
-			// Explicitly close the connection on our side to clean up state
 			aer.h.Network().ClosePeer(targetPeerInfo.ID)
 			aer.mu.Unlock()
 		}
 
-		// Failure case
 		lastErr = err
-		logger.Error("[edge_registry] failed to open stream to backend", "peerID", targetPeerInfo.ID.ShortString(), "protocol", proto, "error", err)
+		logger.Error("[edge_registry] failed to open stream", "peerID", targetPeerInfo.ID.ShortString(), "error", err, "attempt", attempt+1)
 
-		// On failure, increment the failure counter for the peer and clear it as active so we select a new one next time.
 		aer.mu.Lock()
 		if stat, exists := aer.stats[targetPeerInfo.ID]; exists {
-			stat.failures++ // Increment failure count instead of deleting immediately.
-			logger.Warn("[edge_registry] Backend stream connection failed, incrementing failure count", "peerID", targetPeerInfo.ID.ShortString(), "failures", stat.failures)
-
+			stat.failures++
 			if stat.failures >= shared.MaxPeerFailures {
 				delete(aer.stats, targetPeerInfo.ID)
-				logger.Warn("[edge_registry] Evicting backend after reaching max failures", "peerID", targetPeerInfo.ID.ShortString())
+				logger.Warn("[edge_registry] Evicting backend after max failures", "peerID", targetPeerInfo.ID.ShortString())
 
-				if stat.pi.ID == aer.preferredBackendID { // Clear preferred if it fails connection attempts
+				if targetPeerInfo.ID == aer.preferredBackendID {
 					aer.preferredBackendID = ""
-					logger.Warn("[edge_registry] Evicting preferred backend due to connection failures", "peerID", stat.pi.ID.ShortString())
 				}
 
-				// If we just evicted the last known backend, trigger a refresh immediately.
 				if len(aer.stats) == 0 {
-					logger.Info("[edge_registry] All known backends have been evicted. Triggering immediate table refresh.")
-					go func() {
-						// We run this in a goroutine to not block the current request.
-						// The current request will fail, but the next one should succeed.
-						if err := aer.fetchInitialTable(); err != nil {
-							logger.Error("[edge_registry] Immediate table refresh failed", "error", err)
-						} else {
-							aer.mu.Lock()
-							count := len(aer.stats)
-							aer.mu.Unlock()
-							logger.Info("[edge_registry] Immediate table refresh completed", "new_backend_count", count)
-						}
-					}()
+					go aer.triggerImmediateRefresh()
 				}
 			}
 		}
 
-		// If the failed peer was our active one, clear it.
 		if aer.activeBackendPID == targetPeerInfo.ID {
 			aer.activeBackendPID = ""
-			logger.Info("[edge_registry] cleared failed backend as active.", "peerID", targetPeerInfo.ID.ShortString())
 		}
 		aer.mu.Unlock()
-
-		// Loop will continue to try the next available peer.
 	}
+
+	return nil, fmt.Errorf("failed to connect to any backend after %d attempts; last error: %w", maxAttempts, lastErr)
 }
 
 func (aer *AdmiralEdgeRegistry) Close() {
 	logger.Info("[edge_registry] closing...")
-	// First, close the pubsub resources. This allows listenGossip to stop gracefully.
 	if aer.topic != nil {
-		if err := aer.topic.Close(); err != nil { // Close the topic
-			// This can still fail with "context canceled" if the parent context was
-			// independently canceled. This is not a critical error during shutdown.
+		if err := aer.topic.Close(); err != nil {
 			if !errors.Is(err, context.Canceled) {
 				logger.Error("[edge_registry] error closing topic", "error", err)
 			}
 		}
 	}
 	if aer.sub != nil {
-		aer.sub.Cancel() // Ensure subscription is cancelled
+		aer.sub.Cancel()
 	}
-
-	// Now, cancel the context to stop other background goroutines like pingLoop.
 	aer.cancel()
-	// ps (GossipSub) will be cleaned up by the host or its context
 }

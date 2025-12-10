@@ -17,12 +17,7 @@ import (
 	"github.com/qdynamicsco/admrl-core/logger"
 )
 
-// --- Edge Node Runner ---
-
 // RunEdgeNode sets up and starts the edge node components. It is NON-BLOCKING.
-// It starts necessary background processes that will run until the provided context is canceled.
-// The caller is responsible for closing the returned AdmiralEdgeRegistry.
-// It now accepts an optional 'preferredBackendID' to force connection to a specific backend.
 func RunEdgeNode(ctx context.Context, p2pHost host.Host, relaysToUseStatic []peer.AddrInfo, preferredBackendID string, onlineStatus <-chan bool) (*edge.AdmiralEdgeRegistry, error) {
 	logger.Info("[EdgeNode] Starting", "id", p2pHost.ID())
 
@@ -30,7 +25,7 @@ func RunEdgeNode(ctx context.Context, p2pHost host.Host, relaysToUseStatic []pee
 		return nil, fmt.Errorf("RunEdgeNode requires at least one static relay to function")
 	}
 
-	// First, create and start the relay manager.
+	// Create relay manager
 	relayCfg := relay.Config{
 		Host:   p2pHost,
 		Target: min(len(relaysToUseStatic), 3),
@@ -42,23 +37,20 @@ func RunEdgeNode(ctx context.Context, p2pHost host.Host, relaysToUseStatic []pee
 	}
 	relayMgr.Start()
 
-	// Launch a goroutine to stop the manager when the context is done.
+	// Cleanup goroutine
 	go func() {
 		<-ctx.Done()
 		relayMgr.Stop()
 	}()
 
-	// Now, create the edge registry, passing it the manager it will use to find relays.
+	// Create edge registry
 	edgeReg, err := edge.NewAdmiralEdgeRegistry(ctx, p2pHost, relayMgr, preferredBackendID)
 	if err != nil {
-		// If registry creation fails, we should stop the manager we just started.
 		relayMgr.Stop()
 		return nil, fmt.Errorf("edge failed to create edge registry: %w", err)
 	}
 
-	// Synchronously process the initial online status from the channel.
-	// This prevents a race condition where the caller uses the registry before its
-	// online status has been set by the background goroutine.
+	// Handle initial online status synchronously
 	if onlineStatus != nil {
 		select {
 		case status := <-onlineStatus:
@@ -66,11 +58,13 @@ func RunEdgeNode(ctx context.Context, p2pHost host.Host, relaysToUseStatic []pee
 			relayMgr.SetOnline(status)
 			edgeReg.SetOnline(status)
 		case <-ctx.Done():
-			relayMgr.Stop() // Cleanup before returning
+			relayMgr.Stop()
 			return nil, ctx.Err()
-		default:
-			// No initial status was ready; assume offline. Background goroutine will handle changes.
-			logger.Info("[EdgeNode] No initial online status available; starting offline.")
+		case <-time.After(5 * time.Second):
+			// Default to online if no initial status received quickly
+			logger.Info("[EdgeNode] No initial status received, defaulting to online")
+			relayMgr.SetOnline(true)
+			edgeReg.SetOnline(true)
 		}
 	} else {
 		logger.Info("[EdgeNode] No online status channel; setting components to online mode.")
@@ -78,12 +72,12 @@ func RunEdgeNode(ctx context.Context, p2pHost host.Host, relaysToUseStatic []pee
 		edgeReg.SetOnline(true)
 	}
 
-	edgeReg.Start() // Start the registry's background processes.
+	edgeReg.Start()
 
-	// This goroutine handles SUBSEQUENT online/offline status transitions.
+	// Handle subsequent status changes
 	go func() {
 		if onlineStatus == nil {
-			return // Already handled, nothing more to do.
+			return
 		}
 
 		for {
@@ -92,9 +86,11 @@ func RunEdgeNode(ctx context.Context, p2pHost host.Host, relaysToUseStatic []pee
 				return
 			case newStatus, ok := <-onlineStatus:
 				if !ok {
-					return // channel closed
+					return
 				}
-				logger.Info("[EdgeNode] Relaying online status change to components", "online", newStatus)
+				logger.Info("[EdgeNode] Online status change", "online", newStatus)
+				// Order matters: set relay manager first so it can start recovering
+				// before the registry tries to use it
 				relayMgr.SetOnline(newStatus)
 				edgeReg.SetOnline(newStatus)
 			}
@@ -104,9 +100,7 @@ func RunEdgeNode(ctx context.Context, p2pHost host.Host, relaysToUseStatic []pee
 	return edgeReg, nil
 }
 
-// MakeDecodedStreamHandler is a high-level factory that creates a libp2p stream handler.
-// It decodes the incoming stream using the provided decode function and passes the
-// resulting typed object to the handler function.
+// MakeDecodedStreamHandler creates a libp2p stream handler with decoding.
 func MakeDecodedStreamHandler[T any](decode func([]byte) (T, error), handler func(T) error) network.StreamHandler {
 	return MakeByteStreamHandler(func(b []byte) error {
 		decoded, err := decode(b)
@@ -117,9 +111,7 @@ func MakeDecodedStreamHandler[T any](decode func([]byte) (T, error), handler fun
 	})
 }
 
-// MakeByteStreamHandler is a factory that creates a libp2p stream handler.
-// It abstracts away boilerplate like reading from the stream and setting deadlines,
-// then passes the raw bytes to the provided handler function.
+// MakeByteStreamHandler creates a libp2p stream handler for raw bytes.
 func MakeByteStreamHandler(handler func([]byte) error) network.StreamHandler {
 	return func(s network.Stream) {
 		defer s.Close()
@@ -139,8 +131,7 @@ func MakeByteStreamHandler(handler func([]byte) error) network.StreamHandler {
 	}
 }
 
-// SendRequestAndGetResponse is a generic function to send a request and decode the response.
-// It encapsulates the logic for opening a stream, writing data, reading the response, and decoding it.
+// SendRequestAndGetResponse sends a request and decodes the response.
 func SendRequestAndGetResponse[T any](ctx context.Context, edgeReg *edge.AdmiralEdgeRegistry, proto protocol.ID, requestPayload []byte, decode func([]byte) (T, error)) (T, error) {
 	var zero T
 
@@ -154,7 +145,6 @@ func SendRequestAndGetResponse[T any](ctx context.Context, edgeReg *edge.Admiral
 		return zero, fmt.Errorf("failed to write to stream: %w", err)
 	}
 
-	// Close the write-side of the stream to signal to the receiver that we're done writing.
 	if err := stream.CloseWrite(); err != nil {
 		return zero, fmt.Errorf("failed to close write-side of stream: %w", err)
 	}

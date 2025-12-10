@@ -35,6 +35,11 @@ type NodeSelfRegistrar struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
+
+	// Track last registered addresses to detect changes
+	mu              sync.Mutex
+	lastRegistered  []string
+	lastRegisterErr error
 }
 
 // NewNodeSelfRegistrar creates, immediately registers, and starts refreshing a node.
@@ -117,14 +122,11 @@ func NewNodeSelfRegistrar(
 }
 
 func (nsr *NodeSelfRegistrar) RegisterCurrentNode() error {
-	// Use a map for deduplication to ensure no duplicate addresses are registered.
 	uniqueAddrStrings := make(map[string]struct{})
 	hostID := nsr.host.ID()
 
-	// 1. Add extra addresses first (e.g., from DNS).
-	// This ensures they are included and gives them preference during registration.
+	// 1. Add extra addresses first
 	for _, addrStr := range nsr.extraAddrs {
-		// Ensure the extra address has a peer ID component. If not, add this host's.
 		finalAddr := addrStr
 		if !strings.Contains(addrStr, "/p2p/") {
 			finalAddr = fmt.Sprintf("%s/p2p/%s", addrStr, hostID)
@@ -132,109 +134,116 @@ func (nsr *NodeSelfRegistrar) RegisterCurrentNode() error {
 		uniqueAddrStrings[finalAddr] = struct{}{}
 	}
 
-	// 2. Add direct (non-circuit) addresses from the host's actual listen addresses.
+	// 2. Add direct addresses
 	for _, maddr := range nsr.host.Addrs() {
-		// Skip circuit addresses and non-public (loopback, private) addresses.
 		if strings.Contains(maddr.String(), "/p2p-circuit") {
 			continue
 		}
 		ip, err := manet.ToIP(maddr)
-		if err == nil {
-			// Do not register loopback addresses, but allow private IPs as they are
-			// common and necessary in containerized or VPC environments.
-			if ip.IsLoopback() {
-				continue
-			}
+		if err == nil && ip.IsLoopback() {
+			continue
 		}
-
-		// Append the host's peer ID to create a full, dialable multiaddress.
 		fullAddr := fmt.Sprintf("%s/p2p/%s", maddr.String(), hostID)
 		uniqueAddrStrings[fullAddr] = struct{}{}
 	}
 
-	// 3. Add circuit addresses based on currently active relays.
-	circuitDestID := hostID // Default to the primary host ID being registered.
-	// For Backend, use the p2pHostID if provided and different from the registration host ID.
+	// 3. Add circuit addresses
+	circuitDestID := hostID
 	if nsr.relayMgr != nil && nsr.role == shared.RoleBackend && nsr.p2pHostID != "" {
 		circuitDestID = nsr.p2pHostID
 	}
 
-	if nsr.relayMgr != nil { // This applies to Backend and Edge roles with relay managers
-		activeRelays := nsr.relayMgr.GetActive() // This is the source for current active relays
-		if len(activeRelays) > 0 {
-			logger.Info("[NodeSelfRegistrar] Constructing circuit addresses", "activeRelayCount", len(activeRelays), "targetCircuitPeerID", circuitDestID)
+	if nsr.relayMgr != nil {
+		// FIX: Use IsRecovering() to decide whether to trust the active relay list.
+		// If recovering, we skip adding circuit addresses but WE PROCEED to register
+		// direct addresses to ensure our heartbeat timestamp is updated in Redis.
+		if !nsr.relayMgr.IsRecovering() {
+			activeRelays := nsr.relayMgr.GetActive()
+			if len(activeRelays) > 0 {
+				logger.Debug("[NodeSelfRegistrar] Constructing circuit addresses", "activeRelayCount", len(activeRelays), "targetCircuitPeerID", circuitDestID)
 
-			for _, rInfo := range activeRelays {
-				if len(rInfo.Addrs) == 0 {
-					logger.Warn("[NodeSelfRegistrar] Relay has no addresses to form circuit", "relayID", rInfo.ID)
-					continue
-				}
-
-				// Find the best address for the relay: prefer DNS, then public IPs.
-				var relayMAddr ma.Multiaddr
-				for _, addr := range rInfo.Addrs {
-					if strings.Contains(addr.String(), "/dns") {
-						relayMAddr = addr
-						break // Found a DNS address, this is preferred.
-					}
-				}
-
-				if relayMAddr == nil {
-					// No DNS address found, look for a public IP.
-					for _, addr := range rInfo.Addrs {
-						ip, err := manet.ToIP(addr)
-						// Check if it's a non-private, non-loopback IP.
-						if err == nil && !ip.IsLoopback() && !ip.IsPrivate() {
-							relayMAddr = addr
-							break // Found a public IP, use this.
-						}
-					}
-				}
-
-				// Fallback to the first address if no suitable public address was found.
-				if relayMAddr == nil {
-					relayMAddr = rInfo.Addrs[0]
-				}
-
-				// Construct circuit address: /<relayMAddr>/p2p/<relayID>/p2p-circuit/p2p/<circuitDestID>
-				circuitMa, err := shared.CircuitMultiaddr(relayMAddr, rInfo.ID, circuitDestID)
-				if err != nil {
-					// Try to strip the /p2p/<ID> component from relayMAddr and retry.
-					// Sometimes relayMAddr encapsulates the peer ID which CircuitMultiaddr might add again.
-					decapsulated, decapErr := ma.NewMultiaddr(strings.Split(relayMAddr.String(), "/p2p/")[0])
-					if decapErr == nil {
-						circuitMa, err = shared.CircuitMultiaddr(decapsulated, rInfo.ID, circuitDestID)
-					}
-
-					if err != nil {
-						logger.Warn("[NodeSelfRegistrar] Failed to create circuit multiaddr",
-							"relayMAddr", relayMAddr, "relayID", rInfo.ID, "destPeerID", circuitDestID, "error", err)
+				for _, rInfo := range activeRelays {
+					if len(rInfo.Addrs) == 0 {
 						continue
 					}
+
+					var relayMAddr ma.Multiaddr
+					for _, addr := range rInfo.Addrs {
+						if strings.Contains(addr.String(), "/dns") {
+							relayMAddr = addr
+							break
+						}
+					}
+
+					if relayMAddr == nil {
+						for _, addr := range rInfo.Addrs {
+							ip, err := manet.ToIP(addr)
+							if err == nil && !ip.IsLoopback() && !ip.IsPrivate() {
+								relayMAddr = addr
+								break
+							}
+						}
+					}
+
+					if relayMAddr == nil {
+						relayMAddr = rInfo.Addrs[0]
+					}
+
+					circuitMa, err := shared.CircuitMultiaddr(relayMAddr, rInfo.ID, circuitDestID)
+					if err != nil {
+						decapsulated, decapErr := ma.NewMultiaddr(strings.Split(relayMAddr.String(), "/p2p/")[0])
+						if decapErr == nil {
+							circuitMa, err = shared.CircuitMultiaddr(decapsulated, rInfo.ID, circuitDestID)
+						}
+						if err != nil {
+							logger.Warn("[NodeSelfRegistrar] Failed to create circuit multiaddr", "error", err)
+							continue
+						}
+					}
+					uniqueAddrStrings[circuitMa.String()] = struct{}{}
 				}
-				uniqueAddrStrings[circuitMa.String()] = struct{}{}
 			}
+		} else {
+			logger.Debug("[NodeSelfRegistrar] RelayManager is recovering; skipping circuit addresses for this update.")
 		}
 	}
 
-	// 4. Collect, sort, and register the final list of addresses.
+	// 4. Collect and sort
 	finalAddrStrings := make([]string, 0, len(uniqueAddrStrings))
 	for strAddr := range uniqueAddrStrings {
 		finalAddrStrings = append(finalAddrStrings, strAddr)
 	}
-	sort.Strings(finalAddrStrings) // Sort for consistent registration order
+	sort.Strings(finalAddrStrings)
+
+	// Check if addresses changed
+	nsr.mu.Lock()
+	addressesChanged := !stringSlicesEqual(nsr.lastRegistered, finalAddrStrings)
+	nsr.mu.Unlock()
+
+	if addressesChanged {
+		logger.Info("[NodeSelfRegistrar] Address set changed, updating registration",
+			"peerID", nsr.id, "newCount", len(finalAddrStrings))
+	}
 
 	regCtx, cancel := context.WithTimeout(nsr.ctx, 10*time.Second)
 	defer cancel()
 
 	err := nsr.registerFn(regCtx, finalAddrStrings)
 
-	fields := []any{"peerID", nsr.id, "role", nsr.role, "addrsCount", len(finalAddrStrings)}
+	nsr.mu.Lock()
+	if err == nil {
+		nsr.lastRegistered = finalAddrStrings
+		nsr.lastRegisterErr = nil
+	} else {
+		nsr.lastRegisterErr = err
+	}
+	nsr.mu.Unlock()
+
 	if nsr.ctx.Err() == nil {
 		if err != nil {
-			logger.Error("Failed to register/refresh node", append(fields, "error", err, "addrs", finalAddrStrings)...)
-		} else {
-			logger.Info("Successfully registered/refreshed node", fields...)
+			logger.Error("Failed to register/refresh node", "peerID", nsr.id, "role", nsr.role, "error", err)
+		} else if addressesChanged {
+			logger.Info("Successfully registered/refreshed node", "peerID", nsr.id, "role", nsr.role, "addrsCount", len(finalAddrStrings))
 		}
 	}
 	return err
@@ -245,7 +254,6 @@ func (nsr *NodeSelfRegistrar) refreshLoop() {
 	ticker := time.NewTicker(nsr.refreshRate)
 	defer ticker.Stop()
 
-	// If available, listen to relay manager updates to trigger immediate re-registration.
 	var activeUpdates <-chan struct{}
 	if nsr.relayMgr != nil {
 		activeUpdates = nsr.relayMgr.ActivesModified()
@@ -261,12 +269,8 @@ func (nsr *NodeSelfRegistrar) refreshLoop() {
 				// Log handled inside RegisterCurrentNode
 			}
 		case <-activeUpdates:
-			// Debounce slightly to allow for multiple rapid updates (e.g. mass disconnect)
-			select {
-			case <-time.After(500 * time.Millisecond):
-			case <-nsr.ctx.Done():
-				return
-			}
+			// NO DEBOUNCE - register immediately on relay changes
+			// This is critical for fast recovery
 			logger.Info("NodeSelfRegistrar triggered by relay update", "peerID", nsr.id)
 			if err := nsr.RegisterCurrentNode(); err != nil {
 				// Log handled inside RegisterCurrentNode
@@ -285,11 +289,31 @@ func (nsr *NodeSelfRegistrar) Close() {
 	defer cancelDereg()
 
 	if err := nsr.deregisterFn(deregCtx); err != nil {
-		logger.Warn("Failed to deregister node on shutdown",
-			"peerID", nsr.id, "role", nsr.role, "error", err,
-		)
+		logger.Warn("Failed to deregister node on shutdown", "peerID", nsr.id, "role", nsr.role, "error", err)
 	} else {
 		logger.Info("Successfully deregistered node on shutdown", "peerID", nsr.id, "role", nsr.role)
 	}
 	logger.Info("NodeSelfRegistrar closed", "peerID", nsr.id, "role", nsr.role)
+}
+
+// Reset forces the next registration attempt to proceed regardless of whether addresses have changed.
+// Useful when coming back online after a long outage where the Redis key might have expired.
+func (nsr *NodeSelfRegistrar) Reset() {
+	nsr.mu.Lock()
+	defer nsr.mu.Unlock()
+	nsr.lastRegistered = nil
+	logger.Info("[NodeSelfRegistrar] Usage state reset; next registration will be forced.")
+}
+
+// stringSlicesEqual compares two string slices for equality
+func stringSlicesEqual(a, b []string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }

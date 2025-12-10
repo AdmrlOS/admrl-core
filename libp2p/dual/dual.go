@@ -228,10 +228,13 @@ func (dp *DualPublicKey) Equals(o corecrypto.Key) bool {
 		getLogger(dp).Error("Error getting raw bytes for comparison", zap.Error(errA), zap.NamedError("other_error", errB))
 		return false
 	}
-	// Ensure lengths match before comparison
-	if len(a) != len(b) {
+
+	// SECURITY CRITICAL checks to prevent timing side-channels
+	// Check length in constant time
+	if subtle.ConstantTimeEq(int32(len(a)), int32(len(b))) != 1 {
 		return false
 	}
+
 	return subtle.ConstantTimeCompare(a, b) == 1
 }
 
@@ -305,11 +308,16 @@ func decodeDualSignature(sig []byte) (sig1, sig2 []byte, err error) {
 		return nil, nil, fmt.Errorf("signature too short for declared sig1 length %d", sig1Len)
 	}
 
-	// No lower bound check on sig2 length here, it could be zero.
-	// But eddilithium2 has a fixed signature size, so verification will fail if it's wrong.
-
 	sig1 = sig[4 : 4+sig1Len]
 	sig2 = sig[4+sig1Len:]
+
+	// SECURITY CRITICAL: Validate Dilithium signature length to prevent malleability
+	// If sig2 has extra bytes, Verification might succeed on a prefix,
+	// but the signature itself would be non-canonical.
+	if len(sig2) != eddilithium2.SignatureSize {
+		return nil, nil, fmt.Errorf("invalid dilithium signature length: got %d, want %d", len(sig2), eddilithium2.SignatureSize)
+	}
+
 	return sig1, sig2, nil
 }
 
@@ -383,9 +391,12 @@ func (dp *DualPrivateKey) Equals(o corecrypto.Key) bool {
 		getLogger(dp).Error("Error getting raw bytes for comparison", zap.Error(errA), zap.NamedError("other_error", errB))
 		return false
 	}
-	if len(a) != len(b) {
+
+	// SECURITY CRITICAL checks to prevent timing side-channels
+	if subtle.ConstantTimeEq(int32(len(a)), int32(len(b))) != 1 {
 		return false
 	}
+
 	return subtle.ConstantTimeCompare(a, b) == 1
 }
 

@@ -3,36 +3,42 @@ package shared
 import "time"
 
 const (
-	// Circuit Relay Reservations
-	ReservationTTL    = 10 * time.Minute
-	ReservationWindow = 5 * time.Minute
+	// --- Relay Manager Timeouts (CRITICAL FOR RECOVERY) ---
+	DefaultRelayPingTimeout            = 3 * time.Second
+	DefaultRelayConnectTimeout         = 5 * time.Second // Fail fast connecting to relays
+	DefaultRelayReserveTimeout         = 5 * time.Second
+	DefaultRelayCheckInterval          = 15 * time.Second // Backend maintenance tick
+	DefaultRelayReservationRefreshLead = 2 * time.Minute
 
-	// Edge Peer Management
-	MaxPeerFailures          = 3
-	MaxPingRetries           = 3
-	EdgePingInterval         = 2 * time.Second
-	EdgeTableRefreshInterval = 30 * time.Second
+	// --- Edge Logic ---
+	EdgeRelayProbeInterval         = 45 * time.Second // Periodic optimization
+	EdgeRelayRttHistorySize        = 5
+	EdgeRelayScoreStdDevWeight     = 0.5
+	EdgeRelayReplacementHysteresis = 0.20 // 20% improvement needed to switch
+
+	// --- Edge Registry & Health ---
+	EdgePingInterval         = 15 * time.Second // How often to ping backends
+	EdgeTableRefreshInterval = 45 * time.Second // If empty, how often to try full fetch
 	EdgePingTimeout          = 3 * time.Second
+	MaxPeerFailures          = 2 // Evict after 2 failed pings (approx 30s)
+	MaxPingRetries           = 2 // Retries within one ping cycle
 
-	// General
-	DefaultNetworkTimeout = 5 * time.Second
+	// --- Registration & TTLs ---
+	DefaultRefreshInterval = 30 * time.Second // Re-register often
 
-	// Relay.Manager timeouts
-	DefaultRelayPingTimeout            = 5 * time.Second
-	DefaultRelayConnectTimeout         = 15 * time.Second
-	DefaultRelayReserveTimeout         = 20 * time.Second
-	DefaultRelayCheckInterval          = 30 * time.Second
-	DefaultRelayReservationRefreshLead = 10 * time.Minute
+	PeerTTL           = 2 * time.Minute // Redis Key Expiry
+	BackendTTL        = 2 * time.Minute
+	RelayInfoStoreTTL = 2 * time.Minute
 
-	// Relay.Manager - Edge specific selection logic
-	EdgeRelayRttHistorySize        = 10
-	EdgeRelayProbeInterval         = 1 * time.Minute
-	EdgeRelayScoreStdDevWeight     = 2.0 // weight for stddev in score calculation
-	EdgeRelayReplacementHysteresis = 0.2 // 20% better score needed to replace an active relay
+	// --- Network General ---
+	DefaultNetworkTimeout = 10 * time.Second
 
-	// Relay-edge health checks
-	RelayEdgeRefreshInterval              = 5 * time.Minute / 2
-	MaxConsecutivePingFailuresBeforeEvict = 2
+	// --- Redis Eviction ---
+	DefaultEvictionInterval = 20 * time.Second // Clean up Redis fast
+
+	// --- Relay Edge Notifier ---
+	RelayEdgeRefreshInterval              = 30 * time.Second
+	MaxConsecutivePingFailuresBeforeEvict = 3
 )
 
 const (

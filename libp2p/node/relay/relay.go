@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math/rand"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -116,27 +117,57 @@ func (ren *RelayEdgeNotifier) activeMaintenanceLoop() {
 // This ensures that concurrent updates from multiple relays don't overwrite each other's addresses. The operation is wrapped
 // in a retry loop to handle potential transaction conflicts, making it effectively atomic.
 func (ren *RelayEdgeNotifier) updateEdgeRegistrationInRedis(edgeID peer.ID, relayCircuitAddrsForEdge []ma.Multiaddr) {
-	// Use context.Background() as parent to prevent cancellation from the main context during shutdown.
-	// This is a short-lived operation that should be allowed to complete.
+	// Use context.Background() as parent to prevent cancellation during shutdown
 	regCtx, cancel := context.WithTimeout(context.Background(), shared.DefaultNetworkTimeout*2)
 	defer cancel()
 
 	relayCircuitAddrsStr := shared.MultiaddrsToStrings(relayCircuitAddrsForEdge)
+	// Sort to ensure consistent string comparison
+	sort.Strings(relayCircuitAddrsStr)
+
 	var lastErr error
 	const maxRetries = 3
 	for attempt := 0; attempt < maxRetries; attempt++ {
 		// Add random jitter (0 to 25ms)
 		time.Sleep(time.Duration(rand.Intn(25)) * time.Millisecond)
 
-		// 1. Fetch current data. This must be inside the loop to get the latest version on retry.
+		// 1. Fetch current data.
 		existingPI, err := ren.manager.GetPeerByID(regCtx, edgeID)
+
+		// --- OPTIMIZATION START ---
+		if err == nil {
+			// Check if we need to refresh based on TTL.
+			// If the record is fresh (e.g. updated in the last 90 seconds) AND addresses match, skip write.
+			ttlThreshold := shared.PeerTTL / 2
+			isStale := time.Since(existingPI.UpdatedAt) > ttlThreshold
+
+			if !isStale {
+				// Check if addresses match our expectations
+				existingMap := make(map[string]struct{}, len(existingPI.Addresses))
+				for _, a := range existingPI.Addresses {
+					existingMap[a] = struct{}{}
+				}
+
+				allPresent := true
+				for _, required := range relayCircuitAddrsStr {
+					if _, ok := existingMap[required]; !ok {
+						allPresent = false
+						break
+					}
+				}
+
+				// If not stale and all our circuit addresses are present, we can skip the write.
+				if allPresent {
+					return
+				}
+			}
+		}
+		// --- OPTIMIZATION END ---
+
 		currentAddrs := []string{}
 		if err == nil {
-			// Successfully fetched existing info.
 			currentAddrs = existingPI.Addresses
 		}
-		// If err != nil (e.g., peer not found), we proceed with an empty currentAddrs list,
-		// effectively creating the record with our addresses.
 
 		// 2. Merge addresses, ensuring uniqueness.
 		addrSet := make(map[string]struct{}, len(currentAddrs)+len(relayCircuitAddrsStr))
@@ -151,7 +182,7 @@ func (ren *RelayEdgeNotifier) updateEdgeRegistrationInRedis(edgeID peer.ID, rela
 			mergedAddrs = append(mergedAddrs, addr)
 		}
 
-		// 3. Attempt to write the merged list. We assume AddOrKeepPeerAddrs replaces the list.
+		// 3. Attempt to write...
 		lastErr = ren.manager.AddOrKeepPeerAddrs(regCtx, edgeID, ren.host.ID(), mergedAddrs)
 		if lastErr == nil {
 			return // Success
@@ -236,42 +267,40 @@ func (ren *RelayEdgeNotifier) Connected(_ network.Network, conn network.Conn) {
 		return
 	} // Self connection
 
-	// We need x milliseconds to allow the backend time to write its record to Redis before we check it.
-	time.Sleep(500 * time.Millisecond)
+	// FIX: run asynchronously
+	go func(c network.Conn, eid peer.ID) {
+		// We need x milliseconds to allow the backend time to write its record to Redis before we check it.
+		time.Sleep(500 * time.Millisecond)
 
-	// Check if the connecting peer is a known backend.
-	checkCtx, cancelCheck := context.WithTimeout(ren.ctx, 2*time.Second)
-	peerInfo, err := ren.manager.GetPeerByID(checkCtx, edgeID)
-	cancelCheck()
+		// Check if the connecting peer is a known backend.
+		checkCtx, cancelCheck := context.WithTimeout(ren.ctx, 2*time.Second)
+		peerInfo, err := ren.manager.GetPeerByID(checkCtx, eid)
+		cancelCheck()
 
-	// We ONLY stop if we successfully found a record AND that record's role is "backend".
-	if err == nil && peerInfo.Role == shared.RoleBackend {
-		logger.Debug("[relay-edge-notifier] Connected peer is a known backend, skipping edge processing", "peerID", edgeID)
-		return
-	}
+		// We ONLY stop if we successfully found a record AND that record's role is "backend".
+		if err == nil && peerInfo.Role == shared.RoleBackend {
+			logger.Debug("[relay-edge-notifier] Connected peer is a known backend, skipping edge processing", "peerID", edgeID)
+			return
+		}
 
-	// In all other cases (peer not found, or peer is already an edge), we proceed to register it as an edge.
-	// This correctly handles new edges connecting for the first time.
+		addrs := ren.buildRelayCircuitAddrs(eid)
+		if len(addrs) == 0 {
+			logger.Warn("[relay-edge-notifier] no circuit addrs for edge", "edgeID", edgeID)
+			return
+		}
+		logger.Info("[relay-edge-notifier] Edge connected, preparing registration", "edgeID", edgeID, "myCircuitAddrsCount", len(addrs))
 
-	// Assume it's an Edge. Construct circuit addresses through THIS relay.
-	addrs := ren.buildRelayCircuitAddrs(edgeID)
-	if len(addrs) == 0 {
-		logger.Warn("[relay-edge-notifier] no circuit addrs for edge", "edgeID", edgeID)
-		return
-	}
-	logger.Info("[relay-edge-notifier] Edge connected, preparing registration", "edgeID", edgeID, "myCircuitAddrsCount", len(addrs))
+		// Add to local managed list and trigger initial Redis update
+		ren.mu.Lock()
+		ren.managedEdges[eid] = &managedEdgeState{
+			relayCircuitAddrs:       addrs,
+			lastSuccessfulPing:      time.Now(),
+			consecutivePingFailures: 0,
+		}
+		ren.mu.Unlock()
 
-	// Add to local managed list and trigger initial Redis update
-	ren.mu.Lock()
-	ren.managedEdges[edgeID] = &managedEdgeState{
-		relayCircuitAddrs:       addrs,
-		lastSuccessfulPing:      time.Now(), // Assume connection implies recent health
-		consecutivePingFailures: 0,
-	}
-	ren.mu.Unlock()
-
-	// Perform the initial registration/merge in Redis
-	ren.updateEdgeRegistrationInRedis(edgeID, addrs)
+		ren.updateEdgeRegistrationInRedis(eid, addrs)
+	}(conn, edgeID)
 }
 
 // Disconnected: libp2p's notification that a connection was terminated.
@@ -445,6 +474,52 @@ func RunRelayNode(ctx context.Context, p2pHost host.Host, gossipTopic *pubsub.To
 	})
 	logger.Info("[RelayNode] Custom Admiral Ping service handler enabled for latency reporting.")
 	// --- END NEW PING HANDLER ---
+
+	// Start a background routine to keep the relay registered in Redis.
+	// This prevents the RedisManager's eviction loop from treating this relay as dead
+	// and removing its addresses from connected edges.
+	go func() {
+		// Register more frequently than the TTL (e.g., every 1/3 of TTL)
+		ticker := time.NewTicker(shared.RelayInfoStoreTTL / 3)
+		defer ticker.Stop()
+
+		register := func() {
+			var addrs []string
+			// Collect host addresses
+			for _, a := range p2pHost.Addrs() {
+				addrs = append(addrs, a.String())
+			}
+			// Append extra/public addresses
+			addrs = append(addrs, extraAddrs...)
+
+			ri := shared.RelayInfo{
+				ID:        p2pHost.ID(),
+				Addresses: addrs,
+				Region:    region,
+				UpdatedAt: time.Now(),
+			}
+
+			// Use independent context for registration
+			regCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+
+			if err := redisManager.RegisterRelay(regCtx, ri); err != nil {
+				logger.Warn("[RelayNode] Failed to register relay keepalive", "error", err)
+			}
+		}
+
+		// Initial registration
+		register()
+
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				register()
+			}
+		}
+	}()
 
 	// Notifier for Edges connecting to this Relay
 	edgeNotifier := newRelayEdgeNotifier(ctx, p2pHost, redisManager, extraAddrs)

@@ -67,6 +67,10 @@ type Manager struct {
 	activesModified chan struct{}
 	probeTicker     *time.Ticker
 	online          bool
+
+	// Recovery state
+	lastOnlineTransition time.Time
+	recoveryInProgress   bool
 }
 
 // Ensure Manager implements network.Notifiee to catch disconnects explicitly
@@ -130,46 +134,133 @@ func (rm *Manager) ActivesModified() <-chan struct{} {
 	return rm.activesModified
 }
 
+// signalActivesModified is a helper to non-blocking send on the channel
+func (rm *Manager) signalActivesModified() {
+	select {
+	case rm.activesModified <- struct{}{}:
+	default:
+	}
+}
+
 // SetOnline sets the manager's connectivity state and triggers relevant actions.
 func (rm *Manager) SetOnline(newStatus bool) {
 	rm.mu.Lock()
-	if rm.online == newStatus {
+	wasOnline := rm.online
+	if wasOnline == newStatus {
 		rm.mu.Unlock()
 		return
 	}
 	rm.online = newStatus
-	logger.Info("[RelayManager] Online status set externally", "online", newStatus)
+	rm.lastOnlineTransition = time.Now()
+	logger.Info("[RelayManager] Online status changed", "online", newStatus, "wasOnline", wasOnline)
 
 	if !newStatus {
-		// Going offline. Disconnect from active relays to save resources.
+		// === GOING OFFLINE ===
+		// Aggressively clear ALL state - reservations are now invalid
+		logger.Info("[RelayManager] Going offline - invalidating all relay state", "activeCount", len(rm.actives))
+
+		// Collect peers to disconnect
 		peersToClose := make([]peer.ID, 0, len(rm.actives))
 		for pid := range rm.actives {
 			peersToClose = append(peersToClose, pid)
 		}
-		rm.actives = make(map[peer.ID]*relayState) // Clear the map under lock
+
+		// Clear the actives map completely
+		rm.actives = make(map[peer.ID]*relayState)
+		rm.recoveryInProgress = false
 		rm.mu.Unlock()
 
-		// Disconnect outside the lock
+		// Close connections outside the lock
 		for _, pid := range peersToClose {
 			if err := rm.cfg.Host.Network().ClosePeer(pid); err != nil {
-				logger.Error("[RelayManager] Error closing connection to relay on going offline", "peerID", pid.ShortString(), "error", err)
+				logger.Debug("[RelayManager] Error closing relay connection on offline", "peerID", pid.ShortString(), "error", err)
 			}
 		}
-		// Signal modification after clearing
-		select {
-		case rm.activesModified <- struct{}{}:
-		default:
-		}
+
+		rm.signalActivesModified()
 	} else {
+		// === COMING ONLINE ===
+		rm.recoveryInProgress = true
 		rm.mu.Unlock()
-		// Coming back online. Trigger an immediate check.
+
+		logger.Info("[RelayManager] Coming online - starting aggressive recovery")
+		go rm.aggressiveRecovery()
+	}
+}
+
+// aggressiveRecovery runs multiple probe cycles to quickly re-establish relay connections
+func (rm *Manager) aggressiveRecovery() {
+	// Recovery parameters
+	const (
+		maxRecoveryAttempts = 5
+		attemptInterval     = 3 * time.Second
+		initialDelay        = 500 * time.Millisecond
+	)
+
+	// Small initial delay to let network stack stabilize
+	select {
+	case <-rm.ctx.Done():
+		return
+	case <-time.After(initialDelay):
+	}
+
+	for attempt := 1; attempt <= maxRecoveryAttempts; attempt++ {
+		rm.mu.Lock()
+		if !rm.online {
+			rm.recoveryInProgress = false
+			rm.mu.Unlock()
+			logger.Info("[RelayManager] Recovery aborted - went offline again")
+			return
+		}
+
+		currentActives := len(rm.actives)
+		target := rm.cfg.Target
+		rm.mu.Unlock()
+
+		logger.Info("[RelayManager] Recovery attempt", "attempt", attempt, "currentActives", currentActives, "target", target)
+
+		if currentActives >= target {
+			logger.Info("[RelayManager] Recovery complete - target reached", "actives", currentActives, "target", target)
+			rm.mu.Lock()
+			rm.recoveryInProgress = false
+			rm.mu.Unlock()
+			return
+		}
+
+		// Run the appropriate maintenance/probe cycle
 		if rm.cfg.IsEdge {
-			logger.Info("[RelayManager] Now online. Probing for relays.")
-			go rm.probeAndReplace()
+			rm.probeAndReplace()
 		} else {
-			logger.Info("[RelayManager] Now online. Maintaining relays.")
 			rm.maintain()
 		}
+
+		// Check if we've reached target after this attempt
+		rm.mu.Lock()
+		if len(rm.actives) >= rm.cfg.Target {
+			rm.recoveryInProgress = false
+			rm.mu.Unlock()
+			logger.Info("[RelayManager] Recovery complete after attempt", "attempt", attempt, "actives", len(rm.actives))
+			return
+		}
+		rm.mu.Unlock()
+
+		// Wait before next attempt
+		select {
+		case <-rm.ctx.Done():
+			return
+		case <-time.After(attemptInterval):
+		}
+	}
+
+	rm.mu.Lock()
+	rm.recoveryInProgress = false
+	finalActives := len(rm.actives)
+	rm.mu.Unlock()
+
+	if finalActives < rm.cfg.Target {
+		logger.Warn("[RelayManager] Recovery incomplete after max attempts", "actives", finalActives, "target", rm.cfg.Target)
+	} else {
+		logger.Info("[RelayManager] Recovery eventually succeeded", "actives", finalActives)
 	}
 }
 
@@ -240,13 +331,15 @@ func (rm *Manager) SetTarget(target int) {
 
 // Start the background management loop.
 func (rm *Manager) Start() {
-	// The initial, blocking probe has been removed. Startup is now fully asynchronous
-	// and respects the online status from the beginning.
 	rm.wg.Add(1)
 	go func() {
 		defer rm.wg.Done()
 		ticker := time.NewTicker(rm.cfg.CheckInterval)
 		defer ticker.Stop()
+
+		// Fast ticker for recovery situations
+		fastTicker := time.NewTicker(5 * time.Second)
+		defer fastTicker.Stop()
 
 		probeCh := make(<-chan time.Time)
 		if rm.probeTicker != nil {
@@ -260,16 +353,36 @@ func (rm *Manager) Start() {
 			case <-ticker.C:
 				rm.mu.Lock()
 				isOnline := rm.online
+				isRecovering := rm.recoveryInProgress
 				rm.mu.Unlock()
-				if isOnline {
+
+				if isOnline && !isRecovering {
 					rm.maintain()
+				}
+			case <-fastTicker.C:
+				// Fast path: check if we need urgent maintenance
+				rm.mu.Lock()
+				isOnline := rm.online
+				needsUrgent := len(rm.actives) == 0 && len(rm.pool) > 0
+				isRecovering := rm.recoveryInProgress
+				rm.mu.Unlock()
+
+				if isOnline && needsUrgent && !isRecovering {
+					logger.Info("[RelayManager] Urgent: No active relays, triggering immediate maintenance")
+					if rm.cfg.IsEdge {
+						go rm.probeAndReplace()
+					} else {
+						rm.maintain()
+					}
 				}
 			case <-probeCh:
 				rm.mu.Lock()
 				isOnline := rm.online
+				isRecovering := rm.recoveryInProgress
 				rm.mu.Unlock()
-				if isOnline && rm.cfg.IsEdge {
-					go rm.probeAndReplace() // Subsequent probes are async
+
+				if isOnline && rm.cfg.IsEdge && !isRecovering {
+					go rm.probeAndReplace()
 				}
 			}
 		}
@@ -327,6 +440,13 @@ func (rm *Manager) Stats() RelayStats {
 	}
 }
 
+// IsRecovering returns true if the manager is currently in recovery mode
+func (rm *Manager) IsRecovering() bool {
+	rm.mu.Lock()
+	defer rm.mu.Unlock()
+	return rm.recoveryInProgress
+}
+
 // maintain prunes bad relays, measures candidates, and replenishes actives.
 func (rm *Manager) maintain() {
 	rm.mu.Lock()
@@ -343,69 +463,72 @@ func (rm *Manager) maintain() {
 	}
 }
 
+// validateActiveRelay checks if an active relay is still healthy
+// Returns false if the relay should be evicted
+func (rm *Manager) validateActiveRelay(pid peer.ID, st *relayState) bool {
+	// Check 1: Libp2p direct connection state
+	connState := rm.cfg.Host.Network().Connectedness(pid)
+	if connState != network.Connected {
+		logger.Info("[RelayManager] Evicting relay, no longer connected", "peerID", pid.ShortString(), "state", connState.String())
+		return false
+	}
+
+	// Check 2: Ping the active relay to confirm liveness
+	pingCtx, pingCancel := context.WithTimeout(rm.ctx, rm.cfg.PingTimeout)
+	rtt, err := core.PingPeer(pingCtx, rm.cfg.Host, pid)
+	pingCancel()
+
+	if err != nil {
+		logger.Info("[RelayManager] Evicting relay, ping failed", "peerID", pid.ShortString(), "error", err)
+		return false
+	}
+	st.LastPing = rtt
+	st.Connected = true
+
+	// Check 3: Verify reservation exists
+	if st.Reservation == nil {
+		logger.Warn("[RelayManager] Evicting relay, no reservation found", "peerID", pid.ShortString())
+		return false
+	}
+
+	// Check 4: Refresh reservation if nearing expiry
+	if time.Until(st.ExpiresAt) < rm.cfg.ReservationRefreshLead {
+		logger.Info("[RelayManager] Refreshing reservation for relay", "peerID", pid.ShortString(), "expires", st.ExpiresAt.Format(time.RFC3339))
+		ctxR, cancelR := context.WithTimeout(rm.ctx, rm.cfg.ReserveTimeout)
+		newResv, err := circuit.Reserve(ctxR, rm.cfg.Host, st.AddrInfo)
+		cancelR()
+
+		if err != nil {
+			logger.Error("[RelayManager] Reservation refresh failed for relay, evicting", "peerID", pid.ShortString(), "error", err)
+			return false
+		}
+		st.Reservation = newResv
+		st.ExpiresAt = newResv.Expiration
+		logger.Info("[RelayManager] Reservation refreshed for relay", "peerID", pid.ShortString(), "newExpiry", newResv.Expiration.Format(time.RFC3339))
+	}
+
+	return true
+}
+
 // maintainForBackend is the original logic for simple replenishment.
 func (rm *Manager) maintainForBackend() {
 	// Phase 1: Check active relays, ping them, refresh reservations, and evict if necessary
+	toEvict := make([]peer.ID, 0)
 	for pid, st := range rm.actives {
-		// Check 1: Libp2p direct connection state and active streams
-		connState := rm.cfg.Host.Network().Connectedness(pid)
-		if connState != network.Connected {
-			// If not connected, or streams exhausted etc. mark as disconnected
-			st.Connected = false
-			// And remove it from the active map.
-			delete(rm.actives, pid)
-			// Also prune from peerstore to ensure stale addresses don't get used.
-			logger.Info("[RelayManager] Evicting relay, no longer connected", "peerID", pid.ShortString(), "state", connState.String())
-			continue // Go to the next active relay
+		if !rm.validateActiveRelay(pid, st) {
+			toEvict = append(toEvict, pid)
 		}
+	}
 
-		// Ping the active relay to confirm liveness and measure RTT
-		pingCtx, pingCancel := context.WithTimeout(rm.ctx, rm.cfg.PingTimeout)
-		rtt, err := core.PingPeer(pingCtx, rm.cfg.Host, pid)
-		pingCancel()
-		if err != nil {
-			st.Connected = false // Mark as disconnected
-			delete(rm.actives, pid)
-			logger.Info("[RelayManager] Evicting relay, ping failed", "peerID", pid.ShortString(), "error", err)
-			continue
-		}
-		st.LastPing = rtt
-		st.Connected = true // Confirm connected.
-
-		// Check 3: Refresh reservation if nearing expiry
-		if st.Reservation == nil {
-			// If an active relay suddenly has no reservation, it's problematic. Evict.
-			st.Connected = false
-			delete(rm.actives, pid)
-			logger.Warn("[RelayManager] Evicting relay, no reservation found", "peerID", pid.ShortString())
-			continue
-		}
-
-		if time.Until(st.ExpiresAt) < rm.cfg.ReservationRefreshLead {
-			logger.Info("[RelayManager] Refreshing reservation for relay", "peerID", pid.ShortString(), "expires", st.ExpiresAt.Format(time.RFC3339))
-			ctxR, cancelR := context.WithTimeout(rm.ctx, rm.cfg.ReserveTimeout)
-			newResv, err := circuit.Reserve(ctxR, rm.cfg.Host, st.AddrInfo)
-			cancelR()
-			if err != nil {
-				st.Connected = false
-				delete(rm.actives, pid)
-				logger.Error("[RelayManager] Reservation refresh failed for relay, evicting", "peerID", pid.ShortString(), "error", err)
-				continue
-			}
-			st.Reservation = newResv
-			st.ExpiresAt = newResv.Expiration
-			logger.Info("[RelayManager] Reservation refreshed for relay", "peerID", pid.ShortString(), "newExpiry", newResv.Expiration.Format(time.RFC3339))
-		}
+	// Evict unhealthy relays
+	for _, pid := range toEvict {
+		delete(rm.actives, pid)
 	}
 
 	// Phase 2: if below target, probe and add new relays
 	need := rm.cfg.Target - len(rm.actives)
 	if need <= 0 {
-		// After a maintenance cycle, signal that the active list may have been updated.
-		select {
-		case rm.activesModified <- struct{}{}:
-		default: // non-blocking send
-		}
+		rm.signalActivesModified()
 		return
 	}
 
@@ -416,6 +539,13 @@ func (rm *Manager) maintainForBackend() {
 			cands = append(cands, pi)
 		}
 	}
+
+	if len(cands) == 0 {
+		logger.Info("[RelayManager] No candidates available to probe.")
+		rm.signalActivesModified()
+		return
+	}
+
 	rand.Shuffle(len(cands), func(i, j int) { cands[i], cands[j] = cands[j], cands[i] })
 
 	type scored struct {
@@ -428,18 +558,9 @@ func (rm *Manager) maintainForBackend() {
 		mu2        sync.Mutex
 	)
 
-	probesToAttempt := 0
-	if len(cands) > 0 {
-		probesToAttempt = min(need*3, len(cands))
-	}
-
+	probesToAttempt := min(need*3, len(cands))
 	if probesToAttempt == 0 {
-		logger.Info("[RelayManager] No candidates to probe or calculated probes to attempt is zero.")
-		// After a maintenance cycle, signal that the active list may have been updated.
-		select {
-		case rm.activesModified <- struct{}{}:
-		default: // non-blocking send
-		}
+		rm.signalActivesModified()
 		return
 	}
 
@@ -452,7 +573,7 @@ func (rm *Manager) maintainForBackend() {
 			rtt, err := core.PingPeer(probeCtx, rm.cfg.Host, p.ID)
 			probeCancel()
 			if err != nil {
-				logger.Info("[RelayManager] Candidate ping failed", "peerID", p.ID.ShortString(), "error", err)
+				logger.Debug("[RelayManager] Candidate ping failed", "peerID", p.ID.ShortString(), "error", err)
 				return
 			}
 			mu2.Lock()
@@ -464,13 +585,10 @@ func (rm *Manager) maintainForBackend() {
 
 	if len(scoredList) == 0 {
 		logger.Info("[RelayManager] No candidates responded to ping.")
-		// After a maintenance cycle, signal that the active list may have been updated.
-		select {
-		case rm.activesModified <- struct{}{}:
-		default: // non-blocking send
-		}
+		rm.signalActivesModified()
 		return
 	}
+
 	sort.Slice(scoredList, func(i, j int) bool {
 		return scoredList[i].rtt < scoredList[j].rtt
 	})
@@ -481,12 +599,7 @@ func (rm *Manager) maintainForBackend() {
 		rm.connectToRelay(sel, scoredList[i].rtt)
 	}
 
-	// After a maintenance cycle, signal that the active list may have been updated.
-	select {
-	case rm.activesModified <- struct{}{}:
-	default: // non-blocking send
-	}
-
+	rm.signalActivesModified()
 }
 
 // --- network.Notifiee Implementation ---
@@ -505,7 +618,7 @@ func (rm *Manager) Disconnected(n network.Network, c network.Conn) {
 	p := c.RemotePeer()
 
 	rm.mu.Lock()
-	defer rm.mu.Unlock()
+	// REMOVED: defer rm.mu.Unlock() -- handle manually
 
 	// If the peer that disconnected is one of our active relays...
 	if _, ok := rm.actives[p]; ok {
@@ -513,34 +626,44 @@ func (rm *Manager) Disconnected(n network.Network, c network.Conn) {
 		if rm.cfg.Host.Network().Connectedness(p) != network.Connected {
 			logger.Info("[RelayManager] Active relay disconnected, invalidating reservation", "peerID", p.ShortString())
 
-			// Remove from active list. This forces 'probeAndReplace' or 'maintain'
-			// to treat it as a fresh candidate and get a NEW reservation.
 			delete(rm.actives, p)
 
-			// Signal that the active list changed
-			select {
-			case rm.activesModified <- struct{}{}:
-			default:
-			}
+			// Snapshot state for async decisions
+			isOnline := rm.online
+			isRecovering := rm.recoveryInProgress
+			isEdge := rm.cfg.IsEdge
 
-			// If we are an Edge and online, try to replenish immediately
-			if rm.cfg.IsEdge && rm.online {
-				go rm.probeAndReplace()
+			rm.mu.Unlock() // Unlock BEFORE async tasks
+
+			rm.signalActivesModified()
+
+			// If we are online and not already recovering, try to replenish immediately
+			if isOnline && !isRecovering {
+				if isEdge {
+					go rm.probeAndReplace()
+				} else {
+					go func() {
+						rm.maintainForBackend() // This function acquires lock
+					}()
+				}
 			}
+			return
 		}
 	}
+	rm.mu.Unlock()
 }
 
 // --- Edge Specific Logic ---
 
 // maintainActives is called for edges to check health and update scores of connected relays.
 func (rm *Manager) maintainActives() {
-	// Phase 1 for Edges: Check active relays, ping them, update metrics, and evict if necessary
+	toEvict := make([]peer.ID, 0)
+
 	for pid, st := range rm.actives {
 		// Connection check logic
 		connState := rm.cfg.Host.Network().Connectedness(pid)
 		if connState != network.Connected {
-			delete(rm.actives, pid)
+			toEvict = append(toEvict, pid)
 			logger.Info("[RelayManager-Edge] Evicting relay, no longer connected", "peerID", pid.ShortString(), "state", connState.String())
 			continue
 		}
@@ -549,16 +672,17 @@ func (rm *Manager) maintainActives() {
 		pingCtx, pingCancel := context.WithTimeout(rm.ctx, rm.cfg.PingTimeout)
 		rtt, err := core.PingPeer(pingCtx, rm.cfg.Host, pid)
 		pingCancel()
+
 		if err != nil {
-			delete(rm.actives, pid)
+			toEvict = append(toEvict, pid)
 			logger.Info("[RelayManager-Edge] Evicting relay, ping failed", "peerID", pid.ShortString(), "error", err)
 			continue
 		}
-		updateStateMetrics(st, rtt) // Update RTT history, stddev, and score
+		updateStateMetrics(st, rtt)
 
 		// Reservation refresh logic
 		if st.Reservation == nil {
-			delete(rm.actives, pid)
+			toEvict = append(toEvict, pid)
 			logger.Warn("[RelayManager-Edge] Evicting relay, no reservation found", "peerID", pid.ShortString())
 			continue
 		}
@@ -568,8 +692,9 @@ func (rm *Manager) maintainActives() {
 			ctxR, cancelR := context.WithTimeout(rm.ctx, rm.cfg.ReserveTimeout)
 			newResv, err := circuit.Reserve(ctxR, rm.cfg.Host, st.AddrInfo)
 			cancelR()
+
 			if err != nil {
-				delete(rm.actives, pid)
+				toEvict = append(toEvict, pid)
 				logger.Error("[RelayManager-Edge] Reservation refresh failed for relay, evicting", "peerID", pid.ShortString(), "error", err)
 				continue
 			}
@@ -578,11 +703,13 @@ func (rm *Manager) maintainActives() {
 			logger.Info("[RelayManager-Edge] Reservation refreshed for relay", "peerID", pid.ShortString(), "newExpiry", newResv.Expiration.Format(time.RFC3339))
 		}
 	}
-	// After a maintenance cycle, signal that the active list may have been updated.
-	select {
-	case rm.activesModified <- struct{}{}:
-	default: // non-blocking send
+
+	// Evict unhealthy relays
+	for _, pid := range toEvict {
+		delete(rm.actives, pid)
 	}
+
+	rm.signalActivesModified()
 }
 
 // probeAndReplace is the core of the advanced edge selection logic.
@@ -609,6 +736,9 @@ func (rm *Manager) probeAndReplace() {
 	// Probe a random subset of candidates
 	rand.Shuffle(len(cands), func(i, j int) { cands[i], cands[j] = cands[j], cands[i] })
 	probesToAttempt := min(rm.cfg.Target*2, len(cands))
+	if probesToAttempt == 0 {
+		probesToAttempt = len(cands)
+	}
 	probedCandidates := rm.probeCandidates(cands[:probesToAttempt])
 
 	if len(probedCandidates) == 0 && need > 0 {
@@ -622,62 +752,45 @@ func (rm *Manager) probeAndReplace() {
 	defer rm.mu.Unlock()
 
 	// --- Phase 1: Replenishment ---
-	// First, prioritize filling any open slots to meet the target.
 	if len(rm.actives) < rm.cfg.Target {
 		for i := 0; i < len(probedCandidates); i++ {
-			// Stop if we've reached the target
 			if len(rm.actives) >= rm.cfg.Target {
 				break
 			}
 			cand := probedCandidates[i]
-			// connectToRelay has an internal check to prevent adding a duplicate,
-			// which is a safeguard against race conditions.
 			rm.connectToRelay(cand.pi, cand.rtt)
 		}
 	}
 
-	// If we are still below target, our job is done for this cycle.
-	// Replacement logic should only run when we are at a stable number of relays.
 	if len(rm.actives) < rm.cfg.Target {
 		return
 	}
 
 	// --- Phase 2: Replacement ---
-	// Now that we're at capacity, check if any non-active candidate is significantly
-	// better than our worst active relay.
-
-	// Find the best candidate that is NOT currently active.
 	var bestNonActiveCandidate *scoredCandidate
 	for i := range probedCandidates {
 		cand := &probedCandidates[i]
 		if _, exists := rm.actives[cand.pi.ID]; !exists {
 			bestNonActiveCandidate = cand
-			break // since probedCandidates is sorted by best score
+			break
 		}
 	}
 
-	// If there are no non-active candidates to consider, we're done.
 	if bestNonActiveCandidate == nil {
 		return
 	}
 
-	// Find the worst active relay to potentially replace.
 	activesList := make([]*relayState, 0, len(rm.actives))
 	for _, st := range rm.actives {
 		activesList = append(activesList, st)
 	}
-	// Sort by score (higher is worse) to find the worst performer.
 	sort.Slice(activesList, func(i, j int) bool { return activesList[i].score > activesList[j].score })
 
-	// Guard against empty list, although it should be prevented by checks above.
 	if len(activesList) == 0 {
 		return
 	}
 	worstActive := activesList[0]
 
-	// Hysteresis check: replace only if the candidate is significantly better.
-	// We compare the candidate's score (RTT) against the active relay's last RTT,
-	// not its full score, for a fair "apples-to-apples" RTT comparison.
 	worstActiveComparableScore := float64(worstActive.LastPing.Microseconds())
 	if bestNonActiveCandidate.score < worstActiveComparableScore*(1.0-shared.EdgeRelayReplacementHysteresis) {
 		logger.Info("[RelayManager-Edge] Replacing relay",
@@ -685,9 +798,7 @@ func (rm *Manager) probeAndReplace() {
 			"oldScore", fmt.Sprintf("%.2f", worstActive.score),
 			"newPeer", bestNonActiveCandidate.pi.ID.ShortString(),
 			"newScore", fmt.Sprintf("%.2f", bestNonActiveCandidate.score),
-			"targetThreshold", fmt.Sprintf("%.2f", worstActiveComparableScore*(1.0-shared.EdgeRelayReplacementHysteresis)),
 		)
-		// Evict worst and connect to best
 		delete(rm.actives, worstActive.AddrInfo.ID)
 		if err := rm.cfg.Host.Network().ClosePeer(worstActive.AddrInfo.ID); err != nil {
 			logger.Error("[RelayManager-Edge] Error closing connection to replaced relay", "peerID", worstActive.AddrInfo.ID.ShortString(), "error", err)
@@ -695,11 +806,7 @@ func (rm *Manager) probeAndReplace() {
 		rm.connectToRelay(bestNonActiveCandidate.pi, bestNonActiveCandidate.rtt)
 	}
 
-	// After a probe cycle, signal that the active list may have been updated.
-	select {
-	case rm.activesModified <- struct{}{}:
-	default: // non-blocking send
-	}
+	rm.signalActivesModified()
 }
 
 type scoredCandidate struct {
@@ -731,7 +838,6 @@ func (rm *Manager) probeCandidates(candidates []peer.AddrInfo) []scoredCandidate
 			if err != nil {
 				return
 			}
-			// For a new candidate, stddev is 0. Score is just RTT.
 			score := float64(rtt.Microseconds())
 			mu.Lock()
 			scoredList = append(scoredList, scoredCandidate{p, rtt, score})
@@ -768,7 +874,7 @@ func (rm *Manager) connectToRelay(pi peer.AddrInfo, rtt time.Duration) {
 
 	// update AddrInfo from peerstore to get latest addresses
 	pi2 := rm.cfg.Host.Peerstore().PeerInfo(pi.ID)
-	finalAddrInfo := pi // Fallback if peerstore info is not richer
+	finalAddrInfo := pi
 	if len(pi2.Addrs) > 0 {
 		finalAddrInfo = pi2
 	}
@@ -809,18 +915,15 @@ func calculateStdDev(data []time.Duration) float64 {
 }
 
 func calculateScore(rtt time.Duration, stddev float64) float64 {
-	// Score is RTT in microseconds plus a weighted standard deviation
 	return float64(rtt.Microseconds()) + (stddev * shared.EdgeRelayScoreStdDevWeight)
 }
 
 func updateStateMetrics(st *relayState, newRtt time.Duration) {
 	st.LastPing = newRtt
-	// Add to history
 	st.rttHistory = append(st.rttHistory, newRtt)
 	if len(st.rttHistory) > shared.EdgeRelayRttHistorySize {
 		st.rttHistory = st.rttHistory[len(st.rttHistory)-shared.EdgeRelayRttHistorySize:]
 	}
-	// Recalculate
 	st.rttStdDev = calculateStdDev(st.rttHistory)
 	st.score = calculateScore(st.LastPing, st.rttStdDev)
 }

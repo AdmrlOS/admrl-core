@@ -11,20 +11,6 @@ import (
 	"github.com/qdynamicsco/admrl-core/logger"
 )
 
-const (
-	// DefaultRefreshInterval is how often nodes should re-register themselves.
-	DefaultRefreshInterval = 2 * time.Minute
-	// DefaultEvictionInterval is how often the registry checks for stale entries.
-	DefaultEvictionInterval = 1 * time.Minute // Check more frequently
-
-	// PeerTTL is how long edge nodes stay “fresh.”
-	PeerTTL = 3 * time.Minute // Shortened from 5
-	// BackendTTL is how long backends stay “fresh.”
-	BackendTTL = 3 * time.Minute // Shortened from 3
-	// RelayInfoStoreTTL is how long relay info stays "fresh".
-	RelayInfoStoreTTL = 5 * time.Minute // Shortened from 15
-)
-
 // Role represents a node's function in the network.
 type Role string
 

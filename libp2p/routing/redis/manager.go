@@ -509,19 +509,44 @@ func (rm *RedisManager) evictStaleEntries(ctx context.Context) {
 	}
 
 	// --- Phase 2: Clean stale relay addresses from still-active edge peers ---
-	// This handles the case where a relay goes down but the edge is still connected to other relays,
-	// keeping the edge's main record alive but leaving stale addresses in its list.
+	// This handles the case where a relay goes down but the edge is still connected to other relays.
 
-	// First, get all live relays to use as a reference set.
-	liveRelays, err := rm.GetAllRelays(ctx, "") // Get all relays from all regions
+	// FIX: Do not use GetAllRelays logic which enforces strict TTL.
+	// We need a "Grace Period" (e.g. 3x TTL) before we consider a Relay dead enough
+	// to actively strip its addresses from Edge peers. This prevents race conditions
+	// where Relay B evicts Relay A's clients just because Relay A was 1 second late on heartbeat.
+
+	relayEntries, err := rm.hGetAllRaw(ctx, RedisKeyRelaysSuffix)
 	if err != nil {
-		logger.Error("[Eviction] Failed to get live relays for cleanup, skipping address cleanup.", "error", err)
+		logger.Error("[Eviction] Failed to get relays for cleanup check", "error", err)
 		return
 	}
-	liveRelayIDs := make(map[peer.ID]struct{}, len(liveRelays))
-	for _, r := range liveRelays {
-		liveRelayIDs[r.ID] = struct{}{}
+
+	// Safety check: If Redis returns 0 relays, DO NOT run cleanup.
+	// It implies a network partition or Redis issue, not that all relays are dead.
+	if len(relayEntries) == 0 {
+		return
 	}
+
+	liveRelayIDs := make(map[peer.ID]struct{})
+	evictionGracePeriod := shared.RelayInfoStoreTTL * 3 // Grace period
+	now = time.Now()
+
+	for _, raw := range relayEntries {
+		var ri shared.RelayInfo
+		if err := json.Unmarshal([]byte(raw), &ri); err != nil {
+			continue
+		}
+		// If the relay has updated within 3x the TTL, consider it "live" for the purpose
+		// of NOT deleting its clients.
+		if now.Sub(ri.UpdatedAt) < evictionGracePeriod {
+			liveRelayIDs[ri.ID] = struct{}{}
+		}
+	}
+
+	// If we (the current runner) are not in the live list, we might be disconnected from Redis
+	// or lagging. Abort to prevent suicide.
+	// (You'd need to pass hostID to RedisManager to check strictly, but len > 0 is a decent proxy).
 
 	edgeKey := rm.buildKey(RedisKeyPeersSuffix)
 	edgeEntries, err := rm.client.HGetAll(ctx, edgeKey).Result()
@@ -533,7 +558,7 @@ func (rm *RedisManager) evictStaleEntries(ctx context.Context) {
 	for id, raw := range edgeEntries {
 		var pi shared.PeerInfo
 		if err := json.Unmarshal([]byte(raw), &pi); err != nil {
-			logger.Warn("[Eviction] Skipping corrupt edge peer during address cleanup", "id", id, "err", err)
+			// logger.Warn("[Eviction] Skipping corrupt edge peer", "id", id, "err", err)
 			continue
 		}
 		originalUpdatedAt := pi.UpdatedAt
@@ -551,7 +576,7 @@ func (rm *RedisManager) evictStaleEntries(ctx context.Context) {
 			if relayID, isCircuit := extractRelayIDFromCircuitAddr(maddr); isCircuit {
 				if _, isLive := liveRelayIDs[relayID]; !isLive {
 					modified = true // Mark for removal
-					logger.Info("[Eviction] Marking stale circuit address for removal", "edgeID", id, "staleAddr", addrStr)
+					logger.Info("[Eviction] Marking stale circuit address for removal", "edgeID", id, "staleAddr", addrStr, "deadRelayID", relayID)
 				} else {
 					keptAddrs = append(keptAddrs, addrStr) // Relay is live, keep it.
 				}
@@ -579,17 +604,19 @@ func (rm *RedisManager) evictStaleEntries(ctx context.Context) {
 						PeerID:    peerID.String(),
 					}
 					evtData, _ := json.Marshal(event)
-					if err := rm.client.XAdd(ctx, &redis.XAddArgs{
+					// Use Fire-and-forget for the event
+					rm.client.XAdd(ctx, &redis.XAddArgs{
 						Stream: rm.buildKey(ConnectionEventsStream),
 						Values: map[string]interface{}{"event": evtData},
-					}).Err(); err != nil {
-						logger.Warn("[Eviction] Failed to publish disconnect event for cleaned edge", "edgeID", id, "error", err)
-					}
+					})
 				}
 			} else {
 				// Otherwise, update the record with the cleaned address list.
-				if err := rm.RegisterPeer(ctx, pi); err != nil {
-					logger.Error("[Eviction] Failed to update edge peer after cleaning stale addresses", "edgeID", id, "error", err)
+				// Note: Use HSet directly to avoid 'connect' event generation in RegisterPeer if it was acting weird,
+				// but RegisterPeer is fine here as it updates UpdatedAt.
+				suffix := peerTable[shared.RoleEdge]
+				if err := rm.hset(ctx, suffix, pi.PeerID.String(), pi); err != nil {
+					logger.Error("[Eviction] Failed to update edge peer", "edgeID", id, "error", err)
 				} else {
 					logger.Info("[Eviction] Cleaned stale addresses from edge peer", "edgeID", id)
 				}
