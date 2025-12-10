@@ -105,9 +105,12 @@ type NUMANode struct {
 
 // CPU represents a processor.
 type CPU struct {
-	Model   string
-	Cores   uint32
-	Threads uint32
+	Model     string
+	Vendor    string
+	Family    string
+	Microcode string
+	Cores     uint32
+	Threads   uint32
 }
 
 // Memory represents a memory module.
@@ -127,17 +130,24 @@ type Disk struct {
 
 // NetworkInterface represents a network interface.
 type NetworkInterface struct {
-	Name       string
-	MACAddress string
-	IpAddress  string
+	Name        string
+	MACAddress  string
+	IpV4Address string
+	IpV6Address string
 }
 
 // PCIDevice represents a device on the PCI bus.
 type PCIDevice struct {
-	Address string
-	Class   string
-	Vendor  string
-	Product string
+	Address      string
+	Class        string
+	ClassName    string
+	Vendor       string
+	VendorName   string
+	Product      string
+	ProductName  string
+	SubclassName string
+	Driver       string
+	Revision     string
 }
 
 // GPU represents a graphics processing unit.
