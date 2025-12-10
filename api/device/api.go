@@ -129,6 +129,7 @@ type Disk struct {
 type NetworkInterface struct {
 	Name       string
 	MACAddress string
+	IpAddress  string
 }
 
 // PCIDevice represents a device on the PCI bus.

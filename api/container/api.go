@@ -33,12 +33,9 @@ type ContainerCommand struct {
 
 // ContainerStatus provides detailed runtime information about a container.
 type ContainerStatus struct {
-	State       string    `json:"state"` // e.g., "RUNNING", "STOPPED", "ERROR"
-	PID         int       `json:"pid"`
-	CPUUsage    float64   `json:"cpuUsage"`    // CPU usage as a percentage
-	MemoryUsage uint64    `json:"memoryUsage"` // Memory usage in bytes
-	StartedAt   time.Time `json:"startedAt"`
-	Image       string    `json:"image"`
+	State     string    `json:"state"` // e.g., "RUNNING", "STOPPED", "ERROR", "CRASHING"
+	StartedAt time.Time `json:"startedAt"`
+	Error     string    `json:"error"`
 }
 
 // CommandResult is a simple acknowledgement of a command.

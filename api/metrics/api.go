@@ -80,19 +80,23 @@ type NetworkMetrics struct {
 
 // NetworkInterfaceMetrics represents metrics for a single network interface
 type NetworkInterfaceMetrics struct {
-	Name      string
-	RxBytes   uint64
-	TxBytes   uint64
-	RxPackets uint64
-	TxPackets uint64
-	RxErrors  uint64
-	TxErrors  uint64
-	RxDropped uint64
-	TxDropped uint64
-	MTU       int
-	Speed     int64 // Mbps
-	IsUp      bool
-	IpAddr    string
+	MAC          string
+	RxBytes      uint64
+	TxBytes      uint64
+	RxPackets    uint64
+	TxPackets    uint64
+	RxErrors     uint64
+	TxErrors     uint64
+	RxDropped    uint64
+	TxDropped    uint64
+	MTU          int
+	Speed        int64 // Mbps
+	IsUp         bool
+	LinkQuality  int
+	SignalLevel  int
+	NoiseLevel   int
+	TxRetry      int
+	MissedBeacon int
 }
 
 // ContainerMetrics represents container-specific metrics
