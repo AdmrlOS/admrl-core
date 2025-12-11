@@ -118,9 +118,10 @@ type ContainerMetrics struct {
 
 // SystemMetrics represents general system metrics
 type SystemMetrics struct {
-	Uptime      time.Duration
-	BootTime    time.Time
-	Temperature float64 // Celsius
+	Uptime       time.Duration
+	BootTime     time.Time
+	Temperature  float64            // Celsius (Max/Hotspot)
+	Temperatures map[string]float64 // Detailed sensor readings
 }
 
 // ProcessMetrics represents process-level metrics
@@ -146,6 +147,7 @@ func init() {
 	gob.Register([]DiskMetrics{})
 	gob.Register([]NetworkInterfaceMetrics{})
 	gob.Register([]float64{})
+	gob.Register(map[string]float64{})
 }
 
 // Encode serializes the DeviceMetrics using gob encoding
