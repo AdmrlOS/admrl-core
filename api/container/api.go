@@ -47,15 +47,16 @@ type CommandResult struct {
 
 // Configuration represents the complete configuration for a container
 type Configuration struct {
-	Identity    *DeviceIdentification `json:"ident,omitempty"`
-	Image       string                `json:"image,omitempty"`
-	Command     []string              `json:"command,omitempty"`
-	Environment map[string]string     `json:"env,omitempty"`
-	Mounts      []Mount               `json:"mounts,omitempty"`
-	Options     *Options              `json:"options,omitempty"`
-	Volumes     map[string]Volume     `json:"volumes,omitempty"`
-	Version     int                   `json:"version,omitempty"`
-	UpdatedAt   time.Time             `json:"updatedAt,omitempty"`
+	Identity     *DeviceIdentification `json:"ident,omitempty"`
+	Image        string                `json:"image,omitempty"`
+	Command      []string              `json:"command,omitempty"`
+	Environment  map[string]string     `json:"env,omitempty"`
+	Mounts       []Mount               `json:"mounts,omitempty"`
+	Options      *Options              `json:"options,omitempty"`
+	Volumes      map[string]Volume     `json:"volumes,omitempty"`
+	DesiredState string                `json:"desiredState,omitempty"` // Valid values: "RUNNING" (default), "STOPPED"
+	Version      int                   `json:"version,omitempty"`
+	UpdatedAt    time.Time             `json:"updatedAt,omitempty"`
 }
 
 type DeviceIdentification struct {
@@ -74,19 +75,13 @@ type Mount struct {
 
 // Options defines container runtime options
 type Options struct {
-	TTY                 bool     `json:"tty,omitempty"`
-	HostNamespaces      []string `json:"namespaces,omitempty"`
-	HostResolvconf      bool     `json:"useHostResolv,omitempty"`
-	HostHostsFile       bool     `json:"useHostHosts,omitempty"`
-	NewPrivileges       bool     `json:"newPrivileges,omitempty"`
-	Privileged          bool     `json:"privileged,omitempty"`
-	ParentCgroupDevices bool     `json:"parentCgroupDevices,omitempty"`
-	Cgroup              string   `json:"cgroup,omitempty"`
-	MaskedPaths         []string `json:"maskedPaths,omitempty"`
-	ReadonlyPaths       []string `json:"readonlyPaths,omitempty"`
-	AllDevicesAllowed   bool     `json:"allowAllDevices,omitempty"`
-	Capabilities        []string `json:"capabilities,omitempty"`
-	Devices             []string `json:"devices,omitempty"`
+	// If true, the workloads manages the screen/inputs.
+	// If false, the Admiral Status UI remains the active TTY owner.
+	Interactive    *bool    `json:"interactive,omitempty"`
+	HostNamespaces []string `json:"namespaces,omitempty"`
+	HostResolvconf bool     `json:"useHostResolv,omitempty"`
+	HostHostsFile  bool     `json:"useHostHosts,omitempty"`
+	IsolateDevices bool     `json:"isolateDevices,omitempty"`
 }
 
 // Volume represents a custom volume mount
