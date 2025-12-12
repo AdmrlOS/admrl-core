@@ -4,6 +4,7 @@ go 1.24.6
 
 require (
 	github.com/cloudflare/circl v1.6.1
+	github.com/klauspost/compress v1.18.0
 	github.com/libp2p/go-libp2p v0.45.0
 	github.com/libp2p/go-libp2p-pubsub v0.15.0
 	github.com/libp2p/go-msgio v0.3.0
