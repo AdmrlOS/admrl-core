@@ -7,6 +7,7 @@ import (
 )
 
 const AdmiralMetricsProtocol = "/admiral/metrics/1.0.0"
+const AdmiralMetricsBatchProtocol = "/admiral/metrics/batch/1.0.0"
 
 // DeviceMetrics represents comprehensive system metrics from a device
 type DeviceMetrics struct {
@@ -136,6 +137,7 @@ type ProcessMetrics struct {
 func init() {
 	// Register types with gob for serialization
 	gob.Register(DeviceMetrics{})
+	gob.Register([]DeviceMetrics{})
 	gob.Register(&CPUMetrics{})
 	gob.Register(&MemoryMetrics{})
 	gob.Register(DiskMetrics{})
