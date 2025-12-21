@@ -47,22 +47,28 @@ type CommandResult struct {
 
 // Configuration represents the complete configuration for a container
 type Configuration struct {
+	Command      []string              `json:"command,omitempty"`
+	DesiredState string                `json:"desiredState,omitempty"` // Valid values: "RUNNING" (default), "STOPPED"
+	Environment  map[string]string     `json:"env,omitempty"`
 	Identity     *DeviceIdentification `json:"ident,omitempty"`
 	Image        string                `json:"image,omitempty"`
-	Command      []string              `json:"command,omitempty"`
-	Environment  map[string]string     `json:"env,omitempty"`
 	Mounts       []Mount               `json:"mounts,omitempty"`
 	Options      *Options              `json:"options,omitempty"`
-	Volumes      map[string]Volume     `json:"volumes,omitempty"`
-	DesiredState string                `json:"desiredState,omitempty"` // Valid values: "RUNNING" (default), "STOPPED"
-	Version      int                   `json:"version,omitempty"`
+	Ports        []Port                `json:"ports,omitempty"`
 	UpdatedAt    time.Time             `json:"updatedAt,omitempty"`
+	Version      int                   `json:"version,omitempty"`
+	Volumes      map[string]Volume     `json:"volumes,omitempty"`
 }
 
 type DeviceIdentification struct {
 	DeviceId string
 	OrgId    string
 	FleetId  string
+}
+
+type Port struct {
+	Port     string
+	Protocol string
 }
 
 // Mount represents a file system mount configuration
@@ -82,9 +88,10 @@ type Options struct {
 	HostResolvconf bool     `json:"useHostResolv,omitempty"`
 	HostHostsFile  bool     `json:"useHostHosts,omitempty"`
 	IsolateDevices bool     `json:"isolateDevices,omitempty"`
+	ReadOnlyRoot   bool     `json:"readOnlyRoot,omitempty"`
+	EphemeralRoot  bool     `json:"ephemeralRoot,omitempty"`
 }
 
-// Volume represents a custom volume mount
 type Volume struct {
 	Source      string   `json:"source,omitempty"`
 	Destination string   `json:"destination,omitempty"`
@@ -101,10 +108,12 @@ func init() {
 	gob.Register(Mount{})
 	gob.Register(Options{})
 	gob.Register(Volume{})
+	gob.Register(Port{})
 	gob.Register(map[string]string{})
 	gob.Register(map[string]Volume{})
 	gob.Register([]string{})
 	gob.Register([]Mount{})
+	gob.Register([]Port{})
 }
 
 // Encode serializes the ContainerMessage using gob encoding
