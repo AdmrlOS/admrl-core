@@ -12,6 +12,14 @@ const (
 	AdmiralUpdatesPushProtocol = "/admiral/updates/push/1.1.0"
 )
 
+// Message is the top-level envelope for all update protocol interactions.
+type Message struct {
+	CheckRequest     *UpdateCheckRequest     `json:"check_req,omitempty"`
+	ManifestResponse *UpdateManifestResponse `json:"manifest_resp,omitempty"`
+	StateRequest     *StateRequest           `json:"state_req,omitempty"`
+	StateResponse    *StateResponse          `json:"state_resp,omitempty"`
+}
+
 // UpdateCheckRequest is sent by the device to the manager/cloud.
 type UpdateCheckRequest struct {
 	Header SystemHeader `json:"header"`
@@ -22,6 +30,16 @@ type UpdateCheckRequest struct {
 type UpdateManifestResponse struct {
 	Available bool           `json:"available"`
 	Manifest  UpdateManifest `json:"manifest"`
+}
+
+type StateRequest struct {
+	RequestID string `json:"request_id"`
+}
+
+type StateResponse struct {
+	RequestID string       `json:"request_id"`
+	Header    SystemHeader `json:"header"`
+	State     SystemState  `json:"state"`
 }
 
 type SystemHeader struct {
@@ -49,6 +67,9 @@ type UpdateOperation struct {
 }
 
 func init() {
+	gob.Register(Message{})
+	gob.Register(StateRequest{})
+	gob.Register(StateResponse{})
 	gob.Register(UpdateCheckRequest{})
 	gob.Register(UpdateManifestResponse{})
 	gob.Register(SystemHeader{})
@@ -58,6 +79,25 @@ func init() {
 	gob.Register([]UpdateOperation{})
 }
 
+// Encode serializes the Message envelope.
+func (m *Message) Encode() ([]byte, error) {
+	var buf bytes.Buffer
+	if err := gob.NewEncoder(&buf).Encode(m); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// DecodeMessage deserializes data into a Message envelope.
+func DecodeMessage(data []byte) (*Message, error) {
+	var msg Message
+	if err := gob.NewDecoder(bytes.NewReader(data)).Decode(&msg); err != nil {
+		return nil, err
+	}
+	return &msg, nil
+}
+
+// Encode serializes the UpdateCheckRequest (Legacy or Direct use).
 func (m *UpdateCheckRequest) Encode() ([]byte, error) {
 	var buf bytes.Buffer
 	if err := gob.NewEncoder(&buf).Encode(m); err != nil {
@@ -66,6 +106,7 @@ func (m *UpdateCheckRequest) Encode() ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
+// DecodeResponse deserializes data into an UpdateManifestResponse (Legacy or Direct use).
 func DecodeResponse(data []byte) (*UpdateManifestResponse, error) {
 	var msg UpdateManifestResponse
 	if err := gob.NewDecoder(bytes.NewReader(data)).Decode(&msg); err != nil {
