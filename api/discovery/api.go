@@ -9,13 +9,13 @@ const AdmiralDiscoveryProtocol = "/admiral/discovery/1.0.0"
 
 // ServiceDiscovery payload announces open ports on a device.
 type ServiceDiscovery struct {
-	Services []ServiceInfo
+	Services []ServiceInfo `json:"services" cbor:"services"`
 }
 
 // ServiceInfo describes a single open port.
 type ServiceInfo struct {
-	Protocol string // e.g., "tcp", "udp"
-	Port     int
+	Protocol string `json:"protocol" cbor:"protocol"` // e.g., "tcp", "udp"
+	Port     int    `json:"port" cbor:"port"`
 }
 
 func init() {

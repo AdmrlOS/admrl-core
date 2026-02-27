@@ -11,91 +11,91 @@ const AdmiralContainerProtocol = "/admiral/container/1.0.0"
 // ContainerMessage is a versatile message for the container protocol.
 type ContainerMessage struct {
 	// A command to be executed on a container (start, stop, etc.).
-	Command *ContainerCommand `json:"command,omitempty"`
+	Command *ContainerCommand `json:"command,omitempty" cbor:"command,omitempty"`
 
 	// A status report from a container.
-	Status *ContainerStatus `json:"status,omitempty"`
+	Status *ContainerStatus `json:"status,omitempty" cbor:"status,omitempty"`
 
 	// The configuration for creating or updating a container.
-	Configuration *Configuration `json:"configuration,omitempty"`
+	Configuration *Configuration `json:"configuration,omitempty" cbor:"configuration,omitempty"`
 
 	// The result of a command execution.
-	Result *CommandResult `json:"result,omitempty"`
+	Result *CommandResult `json:"result,omitempty" cbor:"result,omitempty"`
 
 	// Backend -> Edge to request the current configuration object
-	Request string `json:"request,omitempty"`
+	Request string `json:"request,omitempty" cbor:"request,omitempty"`
 }
 
 // ContainerCommand represents an action to be taken on a container.
 type ContainerCommand struct {
-	Action string `json:"action"` // e.g., "START", "STOP", "RESTART", "GET_STATUS", "DELETE"
+	Action string `json:"action" cbor:"action"` // e.g., "START", "STOP", "RESTART", "GET_STATUS", "DELETE"
 }
 
 // ContainerStatus provides detailed runtime information about a container.
 type ContainerStatus struct {
-	State     string    `json:"state"` // e.g., "RUNNING", "STOPPED", "ERROR", "CRASHING"
-	StartedAt time.Time `json:"startedAt"`
-	Error     string    `json:"error"`
+	State     string    `json:"state" cbor:"state"` // e.g., "RUNNING", "STOPPED", "ERROR", "CRASHING"
+	StartedAt time.Time `json:"startedAt" cbor:"startedAt"`
+	Error     string    `json:"error" cbor:"error"`
 }
 
 // CommandResult is a simple acknowledgement of a command.
 type CommandResult struct {
-	Action  string `json:"action"`
-	Success bool   `json:"success"`
-	Error   string `json:"error,omitempty"`
+	Action  string `json:"action" cbor:"action"`
+	Success bool   `json:"success" cbor:"success"`
+	Error   string `json:"error,omitempty" cbor:"error,omitempty"`
 }
 
 // Configuration represents the complete configuration for a container
 type Configuration struct {
-	Command      []string              `json:"command,omitempty"`
-	DesiredState string                `json:"desiredState,omitempty"` // Valid values: "RUNNING" (default), "STOPPED"
-	Environment  map[string]string     `json:"env,omitempty"`
-	Identity     *DeviceIdentification `json:"ident,omitempty"`
-	Image        string                `json:"image,omitempty"`
-	Mounts       []Mount               `json:"mounts,omitempty"`
-	Options      *Options              `json:"options,omitempty"`
-	Ports        []Port                `json:"ports,omitempty"`
-	UpdatedAt    time.Time             `json:"updatedAt,omitempty"`
-	Version      int                   `json:"version,omitempty"`
-	Volumes      map[string]Volume     `json:"volumes,omitempty"`
+	Command      []string              `json:"command,omitempty" cbor:"command,omitempty"`
+	DesiredState string                `json:"desiredState,omitempty" cbor:"desiredState,omitempty"` // Valid values: "RUNNING" (default), "STOPPED"
+	Environment  map[string]string     `json:"env,omitempty" cbor:"env,omitempty"`
+	Identity     *DeviceIdentification `json:"ident,omitempty" cbor:"ident,omitempty"`
+	Image        string                `json:"image,omitempty" cbor:"image,omitempty"`
+	Mounts       []Mount               `json:"mounts,omitempty" cbor:"mounts,omitempty"`
+	Options      *Options              `json:"options,omitempty" cbor:"options,omitempty"`
+	Ports        []Port                `json:"ports,omitempty" cbor:"ports,omitempty"`
+	UpdatedAt    time.Time             `json:"updatedAt,omitempty" cbor:"updatedAt,omitempty"`
+	Version      int                   `json:"version,omitempty" cbor:"version,omitempty"`
+	Volumes      map[string]Volume     `json:"volumes,omitempty" cbor:"volumes,omitempty"`
 }
 
 type DeviceIdentification struct {
-	DeviceId string
-	OrgId    string
-	FleetId  string
+	DeviceId string `json:"deviceId,omitempty" cbor:"deviceId,omitempty"`
+	OrgId    string `json:"orgId,omitempty" cbor:"orgId,omitempty"`
+	FleetId  string `json:"fleetId,omitempty" cbor:"fleetId,omitempty"`
 }
 
 type Port struct {
-	Port     string
-	Protocol string
+	Port     string `json:"port" cbor:"port"`
+	Protocol string `json:"protocol" cbor:"protocol"`
 }
 
 // Mount represents a file system mount configuration
 type Mount struct {
-	Type        string   `json:"type,omitempty"`
-	Source      string   `json:"source,omitempty"`
-	Destination string   `json:"destination,omitempty"`
-	Options     []string `json:"options,omitempty"`
+	Type        string   `json:"type,omitempty" cbor:"type,omitempty"`
+	Source      string   `json:"source,omitempty" cbor:"source,omitempty"`
+	Destination string   `json:"destination,omitempty" cbor:"destination,omitempty"`
+	Options     []string `json:"options,omitempty" cbor:"options,omitempty"`
 }
 
 // Options defines container runtime options
 type Options struct {
 	// If true, the workloads manages the screen/inputs.
 	// If false, the Admiral Status UI remains the active TTY owner.
-	Interactive    *bool    `json:"interactive,omitempty"`
-	HostNamespaces []string `json:"namespaces,omitempty"`
-	HostResolvconf bool     `json:"useHostResolv,omitempty"`
-	HostHostsFile  bool     `json:"useHostHosts,omitempty"`
-	IsolateDevices bool     `json:"isolateDevices,omitempty"`
-	ReadOnlyRoot   bool     `json:"readOnlyRoot,omitempty"`
-	EphemeralRoot  bool     `json:"ephemeralRoot,omitempty"`
+	Interactive    *bool    `json:"interactive,omitempty" cbor:"interactive,omitempty"`
+	HostNamespaces []string `json:"namespaces,omitempty" cbor:"namespaces,omitempty"`
+	HostResolvconf bool     `json:"useHostResolv,omitempty" cbor:"useHostResolv,omitempty"`
+	HostHostsFile  bool     `json:"useHostHosts,omitempty" cbor:"useHostHosts,omitempty"`
+	IsolateDevices bool     `json:"isolateDevices,omitempty" cbor:"isolateDevices,omitempty"`
+	ReadOnlyRoot   bool     `json:"readOnlyRoot,omitempty" cbor:"readOnlyRoot,omitempty"`
+	EphemeralRoot  bool     `json:"ephemeralRoot,omitempty" cbor:"ephemeralRoot,omitempty"`
 }
 
 type Volume struct {
-	Source      string   `json:"source,omitempty"`
-	Destination string   `json:"destination,omitempty"`
-	Options     []string `json:"options,omitempty"`
+	Source      string   `json:"source,omitempty" cbor:"source,omitempty"`
+	Destination string   `json:"destination,omitempty" cbor:"destination,omitempty"`
+	Options     []string `json:"options,omitempty" cbor:"options,omitempty"`
 }
 
 func init() {
