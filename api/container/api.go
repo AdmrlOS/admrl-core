@@ -47,6 +47,7 @@ type CommandResult struct {
 
 // Configuration represents the complete configuration for a container
 type Configuration struct {
+	Name         string                `json:"name,omitempty" cbor:"name,omitempty"`
 	Command      []string              `json:"command,omitempty" cbor:"command,omitempty"`
 	DesiredState string                `json:"desiredState,omitempty" cbor:"desiredState,omitempty"` // Valid values: "RUNNING" (default), "STOPPED"
 	Environment  map[string]string     `json:"env,omitempty" cbor:"env,omitempty"`
@@ -90,6 +91,7 @@ type Options struct {
 	IsolateDevices bool     `json:"isolateDevices,omitempty" cbor:"isolateDevices,omitempty"`
 	ReadOnlyRoot   bool     `json:"readOnlyRoot,omitempty" cbor:"readOnlyRoot,omitempty"`
 	EphemeralRoot  bool     `json:"ephemeralRoot,omitempty" cbor:"ephemeralRoot,omitempty"`
+	RetentionLimit int      `json:"retentionLimit,omitempty" cbor:"retentionLimit,omitempty"`
 }
 
 type Volume struct {
