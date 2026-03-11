@@ -11,8 +11,8 @@ const AdmiralDeviceScreenshotProtocol = "/admiral/device/screenshot/1.0.0"
 
 // Control represents device-level control operations
 type Control struct {
-	Operation OperationType  `json:"operation" cbor:"operation"`
-	Options   map[string]any `json:"options,omitempty" cbor:"options,omitempty"`
+	Operation OperationType  `json:"operation" cbor:"1,keyasint"`
+	Options   map[string]any `json:"options,omitempty" cbor:"2,keyasint,omitempty"`
 }
 
 // OperationType defines the type of device operation
@@ -31,150 +31,150 @@ const (
 // Specification holds the detailed hardware specification of a device.
 // It is inspired by the various components discoverable by libraries like ghw.
 type Specification struct {
-	Product      *Product           `json:"product,omitempty" cbor:"product,omitempty"`
-	BIOS         *BIOS              `json:"bios,omitempty" cbor:"bios,omitempty"`
-	Baseboard    *Baseboard         `json:"baseboard,omitempty" cbor:"baseboard,omitempty"`
-	Chassis      *Chassis           `json:"chassis,omitempty" cbor:"chassis,omitempty"`
-	Topology     *TopologyInfo      `json:"topology,omitempty" cbor:"topology,omitempty"`
-	CPUs         []CPU              `json:"cpus,omitempty" cbor:"cpus,omitempty"`
-	Memory       []Memory           `json:"memory,omitempty" cbor:"memory,omitempty"`
-	GPUs         []GPU              `json:"gpus,omitempty" cbor:"gpus,omitempty"`
-	Network      []NetworkInterface `json:"network,omitempty" cbor:"network,omitempty"`
-	Disks        []Disk             `json:"disks,omitempty" cbor:"disks,omitempty"`
-	PCI          []PCIDevice        `json:"pci,omitempty" cbor:"pci,omitempty"`
-	Accelerators []Accelerator      `json:"accelerators,omitempty" cbor:"accelerators,omitempty"`
+	Product      *Product           `json:"product,omitempty" cbor:"1,keyasint,omitempty"`
+	BIOS         *BIOS              `json:"bios,omitempty" cbor:"2,keyasint,omitempty"`
+	Baseboard    *Baseboard         `json:"baseboard,omitempty" cbor:"3,keyasint,omitempty"`
+	Chassis      *Chassis           `json:"chassis,omitempty" cbor:"4,keyasint,omitempty"`
+	Topology     *TopologyInfo      `json:"topology,omitempty" cbor:"5,keyasint,omitempty"`
+	CPUs         []CPU              `json:"cpus,omitempty" cbor:"6,keyasint,omitempty"`
+	Memory       []Memory           `json:"memory,omitempty" cbor:"7,keyasint,omitempty"`
+	GPUs         []GPU              `json:"gpus,omitempty" cbor:"8,keyasint,omitempty"`
+	Network      []NetworkInterface `json:"network,omitempty" cbor:"9,keyasint,omitempty"`
+	Disks        []Disk             `json:"disks,omitempty" cbor:"10,keyasint,omitempty"`
+	PCI          []PCIDevice        `json:"pci,omitempty" cbor:"11,keyasint,omitempty"`
+	Accelerators []Accelerator      `json:"accelerators,omitempty" cbor:"12,keyasint,omitempty"`
 }
 
 // Product represents the overall system product information.
 type Product struct {
-	Name         string `json:"name,omitempty" cbor:"name,omitempty"`
-	Family       string `json:"family,omitempty" cbor:"family,omitempty"`
-	Vendor       string `json:"vendor,omitempty" cbor:"vendor,omitempty"`
-	SerialNumber string `json:"serialNumber,omitempty" cbor:"serialNumber,omitempty"`
-	UUID         string `json:"uuid,omitempty" cbor:"uuid,omitempty"`
-	Version      string `json:"version,omitempty" cbor:"version,omitempty"`
+	Name         string `json:"name,omitempty" cbor:"1,keyasint,omitempty"`
+	Family       string `json:"family,omitempty" cbor:"2,keyasint,omitempty"`
+	Vendor       string `json:"vendor,omitempty" cbor:"3,keyasint,omitempty"`
+	SerialNumber string `json:"serialNumber,omitempty" cbor:"4,keyasint,omitempty"`
+	UUID         string `json:"uuid,omitempty" cbor:"5,keyasint,omitempty"`
+	Version      string `json:"version,omitempty" cbor:"6,keyasint,omitempty"`
 }
 
 // BIOS represents the system's BIOS or firmware information.
 type BIOS struct {
-	Vendor  string `json:"vendor,omitempty" cbor:"vendor,omitempty"`
-	Version string `json:"version,omitempty" cbor:"version,omitempty"`
-	Date    string `json:"date,omitempty" cbor:"date,omitempty"`
+	Vendor  string `json:"vendor,omitempty" cbor:"1,keyasint,omitempty"`
+	Version string `json:"version,omitempty" cbor:"2,keyasint,omitempty"`
+	Date    string `json:"date,omitempty" cbor:"3,keyasint,omitempty"`
 }
 
 // Baseboard represents the main circuit board (motherboard).
 type Baseboard struct {
-	Product      string `json:"product,omitempty" cbor:"product,omitempty"`
-	Vendor       string `json:"vendor,omitempty" cbor:"vendor,omitempty"`
-	SerialNumber string `json:"serialNumber,omitempty" cbor:"serialNumber,omitempty"`
-	AssetTag     string `json:"assetTag,omitempty" cbor:"assetTag,omitempty"`
-	Version      string `json:"version,omitempty" cbor:"version,omitempty"`
+	Product      string `json:"product,omitempty" cbor:"1,keyasint,omitempty"`
+	Vendor       string `json:"vendor,omitempty" cbor:"2,keyasint,omitempty"`
+	SerialNumber string `json:"serialNumber,omitempty" cbor:"3,keyasint,omitempty"`
+	AssetTag     string `json:"assetTag,omitempty" cbor:"4,keyasint,omitempty"`
+	Version      string `json:"version,omitempty" cbor:"5,keyasint,omitempty"`
 }
 
 // Chassis represents the physical enclosure of the system.
 type Chassis struct {
-	Model           string `json:"model,omitempty" cbor:"model,omitempty"`
-	Type            string `json:"type,omitempty" cbor:"type,omitempty"`
-	TypeDescription string `json:"typeDescription,omitempty" cbor:"typeDescription,omitempty"`
-	Vendor          string `json:"vendor,omitempty" cbor:"vendor,omitempty"`
-	SerialNumber    string `json:"serialNumber,omitempty" cbor:"serialNumber,omitempty"`
-	AssetTag        string `json:"assetTag,omitempty" cbor:"assetTag,omitempty"`
-	Version         string `json:"version,omitempty" cbor:"version,omitempty"`
+	Model           string `json:"model,omitempty" cbor:"1,keyasint,omitempty"`
+	Type            string `json:"type,omitempty" cbor:"2,keyasint,omitempty"`
+	TypeDescription string `json:"typeDescription,omitempty" cbor:"3,keyasint,omitempty"`
+	Vendor          string `json:"vendor,omitempty" cbor:"4,keyasint,omitempty"`
+	SerialNumber    string `json:"serialNumber,omitempty" cbor:"5,keyasint,omitempty"`
+	AssetTag        string `json:"assetTag,omitempty" cbor:"6,keyasint,omitempty"`
+	Version         string `json:"version,omitempty" cbor:"7,keyasint,omitempty"`
 }
 
 // TopologyInfo holds architecture details, including CPU caches and NUMA nodes.
 type TopologyInfo struct {
-	Architecture string     `json:"architecture,omitempty" cbor:"architecture,omitempty"`
-	Caches       []Cache    `json:"caches,omitempty" cbor:"caches,omitempty"`
-	NUMANodes    []NUMANode `json:"numaNodes,omitempty" cbor:"numaNodes,omitempty"`
+	Architecture string     `json:"architecture,omitempty" cbor:"1,keyasint,omitempty"`
+	Caches       []Cache    `json:"caches,omitempty" cbor:"2,keyasint,omitempty"`
+	NUMANodes    []NUMANode `json:"numaNodes,omitempty" cbor:"3,keyasint,omitempty"`
 }
 
 // Cache represents a CPU cache.
 type Cache struct {
-	Level uint8  `json:"level" cbor:"level"`     // e.g. 1, 2, 3
-	Type  string `json:"type" cbor:"type"`       // e.g. "Instruction", "Data", "Unified"
-	Size  uint64 `json:"sizeKiB" cbor:"sizeKiB"` // in kilobytes
+	Level uint8  `json:"level" cbor:"1,keyasint,omitzero"`
+	Type  string `json:"type" cbor:"2,keyasint,omitempty"`
+	Size  uint64 `json:"sizeKiB" cbor:"3,keyasint,omitzero"`
 }
 
 // NUMANode represents a NUMA node containing processors and memory.
 type NUMANode struct {
-	ID         int      `json:"id" cbor:"id"`
-	Processors []uint32 `json:"processors,omitempty" cbor:"processors,omitempty"` // IDs of logical processors belonging to this node
-	Memory     uint64   `json:"memoryBytes" cbor:"memoryBytes"`                   // Memory size in bytes for this node
+	ID         int      `json:"id" cbor:"1,keyasint,omitzero"`
+	Processors []uint32 `json:"processors,omitempty" cbor:"2,keyasint,omitempty"`
+	Memory     uint64   `json:"memoryBytes" cbor:"3,keyasint,omitzero"`
 }
 
 // CPU represents a processor.
 type CPU struct {
-	Model     string `json:"model,omitempty" cbor:"model,omitempty"`
-	Vendor    string `json:"vendor,omitempty" cbor:"vendor,omitempty"`
-	Family    string `json:"family,omitempty" cbor:"family,omitempty"`
-	Microcode string `json:"microcode,omitempty" cbor:"microcode,omitempty"`
-	Cores     uint32 `json:"cores" cbor:"cores"`
-	Threads   uint32 `json:"threads" cbor:"threads"`
+	Model     string `json:"model,omitempty" cbor:"1,keyasint,omitempty"`
+	Vendor    string `json:"vendor,omitempty" cbor:"2,keyasint,omitempty"`
+	Family    string `json:"family,omitempty" cbor:"3,keyasint,omitempty"`
+	Microcode string `json:"microcode,omitempty" cbor:"4,keyasint,omitempty"`
+	Cores     uint32 `json:"cores" cbor:"5,keyasint,omitzero"`
+	Threads   uint32 `json:"threads" cbor:"6,keyasint,omitzero"`
 }
 
 // Memory represents a memory module.
 type Memory struct {
-	Model        string `json:"model,omitempty" cbor:"model,omitempty"`
-	SerialNumber string `json:"serialNumber,omitempty" cbor:"serialNumber,omitempty"`
-	Size         uint64 `json:"sizeBytes" cbor:"sizeBytes"` // in bytes
+	Model        string `json:"model,omitempty" cbor:"1,keyasint,omitempty"`
+	SerialNumber string `json:"serialNumber,omitempty" cbor:"2,keyasint,omitempty"`
+	Size         uint64 `json:"sizeBytes" cbor:"3,keyasint,omitzero"`
 }
 
 // Disk represents a storage device.
 type Disk struct {
-	Model        string `json:"model,omitempty" cbor:"model,omitempty"`
-	Bus          string `json:"bus,omitempty" cbor:"bus,omitempty"`
-	SerialNumber string `json:"serialNumber,omitempty" cbor:"serialNumber,omitempty"`
-	Size         uint64 `json:"sizeBytes" cbor:"sizeBytes"` // in bytes
+	Model        string `json:"model,omitempty" cbor:"1,keyasint,omitempty"`
+	Bus          string `json:"bus,omitempty" cbor:"2,keyasint,omitempty"`
+	SerialNumber string `json:"serialNumber,omitempty" cbor:"3,keyasint,omitempty"`
+	Size         uint64 `json:"sizeBytes" cbor:"4,keyasint,omitzero"`
 }
 
 // NetworkInterface represents a network interface.
 type NetworkInterface struct {
-	Name        string `json:"name" cbor:"name"`
-	MACAddress  string `json:"macAddress,omitempty" cbor:"macAddress,omitempty"`
-	IpV4Address string `json:"ipV4Address,omitempty" cbor:"ipV4Address,omitempty"`
-	IpV6Address string `json:"ipV6Address,omitempty" cbor:"ipV6Address,omitempty"`
+	Name        string `json:"name" cbor:"1,keyasint,omitempty"`
+	MACAddress  string `json:"macAddress,omitempty" cbor:"2,keyasint,omitempty"`
+	IpV4Address string `json:"ipV4Address,omitempty" cbor:"3,keyasint,omitempty"`
+	IpV6Address string `json:"ipV6Address,omitempty" cbor:"4,keyasint,omitempty"`
 }
 
 // PCIDevice represents a device on the PCI bus.
 type PCIDevice struct {
-	Address      string `json:"address,omitempty" cbor:"address,omitempty"`
-	Class        string `json:"class,omitempty" cbor:"class,omitempty"`
-	ClassName    string `json:"className,omitempty" cbor:"className,omitempty"`
-	Vendor       string `json:"vendor,omitempty" cbor:"vendor,omitempty"`
-	VendorName   string `json:"vendorName,omitempty" cbor:"vendorName,omitempty"`
-	Product      string `json:"product,omitempty" cbor:"product,omitempty"`
-	ProductName  string `json:"productName,omitempty" cbor:"productName,omitempty"`
-	SubclassName string `json:"subclassName,omitempty" cbor:"subclassName,omitempty"`
-	Driver       string `json:"driver,omitempty" cbor:"driver,omitempty"`
-	Revision     string `json:"revision,omitempty" cbor:"revision,omitempty"`
+	Address      string `json:"address,omitempty" cbor:"1,keyasint,omitempty"`
+	Class        string `json:"class,omitempty" cbor:"2,keyasint,omitempty"`
+	ClassName    string `json:"className,omitempty" cbor:"3,keyasint,omitempty"`
+	Vendor       string `json:"vendor,omitempty" cbor:"4,keyasint,omitempty"`
+	VendorName   string `json:"vendorName,omitempty" cbor:"5,keyasint,omitempty"`
+	Product      string `json:"product,omitempty" cbor:"6,keyasint,omitempty"`
+	ProductName  string `json:"productName,omitempty" cbor:"7,keyasint,omitempty"`
+	SubclassName string `json:"subclassName,omitempty" cbor:"8,keyasint,omitempty"`
+	Driver       string `json:"driver,omitempty" cbor:"9,keyasint,omitempty"`
+	Revision     string `json:"revision,omitempty" cbor:"10,keyasint,omitempty"`
 }
 
 // GPU represents a graphics processing unit.
 type GPU struct {
-	Model     string     `json:"model,omitempty" cbor:"model,omitempty"`
-	Vendor    string     `json:"vendor,omitempty" cbor:"vendor,omitempty"`
-	PCIDevice *PCIDevice `json:"pci,omitempty" cbor:"pci,omitempty"`
+	Model     string     `json:"model,omitempty" cbor:"1,keyasint,omitempty"`
+	Vendor    string     `json:"vendor,omitempty" cbor:"2,keyasint,omitempty"`
+	PCIDevice *PCIDevice `json:"pci,omitempty" cbor:"3,keyasint,omitempty"`
 }
 
 // Accelerator represents a processing accelerator (e.g., for AI/ML).
 type Accelerator struct {
-	Model     string     `json:"model,omitempty" cbor:"model,omitempty"`
-	Vendor    string     `json:"vendor,omitempty" cbor:"vendor,omitempty"`
-	PCIDevice *PCIDevice `json:"pci,omitempty" cbor:"pci,omitempty"`
+	Model     string     `json:"model,omitempty" cbor:"1,keyasint,omitempty"`
+	Vendor    string     `json:"vendor,omitempty" cbor:"2,keyasint,omitempty"`
+	PCIDevice *PCIDevice `json:"pci,omitempty" cbor:"3,keyasint,omitempty"`
 }
 
 // ScreenshotRequest represents a request to capture a screenshot.
 type ScreenshotRequest struct {
-	Options map[string]any `json:"options,omitempty" cbor:"options,omitempty"`
+	Options map[string]any `json:"options,omitempty" cbor:"1,keyasint,omitempty"`
 }
 
 // ScreenshotResponse contains the captured screenshot data.
 type ScreenshotResponse struct {
-	ImageData []byte `json:"imageData" cbor:"imageData"`
-	Format    string `json:"format" cbor:"format"`
-	Width     int    `json:"width" cbor:"width"`
-	Height    int    `json:"height" cbor:"height"`
+	ImageData []byte `json:"imageData" cbor:"1,keyasint,omitempty"`
+	Format    string `json:"format" cbor:"2,keyasint,omitempty"`
+	Width     int    `json:"width" cbor:"3,keyasint,omitzero"`
+	Height    int    `json:"height" cbor:"4,keyasint,omitzero"`
 }
 
 func init() {

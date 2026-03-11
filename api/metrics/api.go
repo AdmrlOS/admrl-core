@@ -11,127 +11,127 @@ const AdmiralMetricsBatchProtocol = "/admiral/metrics/batch/1.0.0"
 
 // DeviceMetrics represents comprehensive system metrics from a device
 type DeviceMetrics struct {
-	Timestamp time.Time         `json:"timestamp" cbor:"timestamp"`
-	DeviceID  string            `json:"deviceId" cbor:"deviceId"`
-	CPU       *CPUMetrics       `json:"cpu,omitempty" cbor:"cpu,omitempty"`
-	Memory    *MemoryMetrics    `json:"memory,omitempty" cbor:"memory,omitempty"`
-	Disk      []DiskMetrics     `json:"disk,omitempty" cbor:"disk,omitempty"`
-	Network   *NetworkMetrics   `json:"network,omitempty" cbor:"network,omitempty"`
-	Container *ContainerMetrics `json:"container,omitempty" cbor:"container,omitempty"`
-	System    *SystemMetrics    `json:"system,omitempty" cbor:"system,omitempty"`
-	Processes *ProcessMetrics   `json:"processes,omitempty" cbor:"processes,omitempty"`
+	Timestamp time.Time         `json:"timestamp" cbor:"1,keyasint,omitempty"`
+	DeviceID  string            `json:"deviceId" cbor:"2,keyasint,omitempty"`
+	CPU       *CPUMetrics       `json:"cpu,omitempty" cbor:"3,keyasint,omitempty"`
+	Memory    *MemoryMetrics    `json:"memory,omitempty" cbor:"4,keyasint,omitempty"`
+	Disk      []DiskMetrics     `json:"disk,omitempty" cbor:"5,keyasint,omitempty"`
+	Network   *NetworkMetrics   `json:"network,omitempty" cbor:"6,keyasint,omitempty"`
+	Container *ContainerMetrics `json:"container,omitempty" cbor:"7,keyasint,omitempty"`
+	System    *SystemMetrics    `json:"system,omitempty" cbor:"8,keyasint,omitempty"`
+	Processes *ProcessMetrics   `json:"processes,omitempty" cbor:"9,keyasint,omitempty"`
 }
 
 // CPUMetrics represents CPU usage statistics
 type CPUMetrics struct {
-	UsagePercent    float64   `json:"usagePercent" cbor:"usagePercent"`
-	CoreCount       int       `json:"coreCount" cbor:"coreCount"`
-	PerCoreUsage    []float64 `json:"perCoreUsage,omitempty" cbor:"perCoreUsage,omitempty"`
-	LoadAverage1    float64   `json:"loadAverage1" cbor:"loadAverage1"`
-	LoadAverage5    float64   `json:"loadAverage5" cbor:"loadAverage5"`
-	LoadAverage15   float64   `json:"loadAverage15" cbor:"loadAverage15"`
-	ContextSwitches int64     `json:"contextSwitches" cbor:"contextSwitches"`
-	Interrupts      int64     `json:"interrupts" cbor:"interrupts"`
+	UsagePercent    float64   `json:"usagePercent" cbor:"1,keyasint,omitzero"`
+	CoreCount       int       `json:"coreCount" cbor:"2,keyasint,omitzero"`
+	PerCoreUsage    []float64 `json:"perCoreUsage,omitempty" cbor:"3,keyasint,omitempty"`
+	LoadAverage1    float64   `json:"loadAverage1" cbor:"4,keyasint,omitzero"`
+	LoadAverage5    float64   `json:"loadAverage5" cbor:"5,keyasint,omitzero"`
+	LoadAverage15   float64   `json:"loadAverage15" cbor:"6,keyasint,omitzero"`
+	ContextSwitches int64     `json:"contextSwitches" cbor:"7,keyasint,omitzero"`
+	Interrupts      int64     `json:"interrupts" cbor:"8,keyasint,omitzero"`
 }
 
 // MemoryMetrics represents memory usage statistics
 type MemoryMetrics struct {
-	TotalBytes     uint64  `json:"totalBytes" cbor:"totalBytes"`
-	UsedBytes      uint64  `json:"usedBytes" cbor:"usedBytes"`
-	FreeBytes      uint64  `json:"freeBytes" cbor:"freeBytes"`
-	AvailableBytes uint64  `json:"availableBytes" cbor:"availableBytes"`
-	UsagePercent   float64 `json:"usagePercent" cbor:"usagePercent"`
-	SwapTotalBytes uint64  `json:"swapTotalBytes" cbor:"swapTotalBytes"`
-	SwapUsedBytes  uint64  `json:"swapUsedBytes" cbor:"swapUsedBytes"`
-	SwapFreeBytes  uint64  `json:"swapFreeBytes" cbor:"swapFreeBytes"`
-	BufferedBytes  uint64  `json:"bufferedBytes" cbor:"bufferedBytes"`
-	CachedBytes    uint64  `json:"cachedBytes" cbor:"cachedBytes"`
+	TotalBytes     uint64  `json:"totalBytes" cbor:"1,keyasint,omitzero"`
+	UsedBytes      uint64  `json:"usedBytes" cbor:"2,keyasint,omitzero"`
+	FreeBytes      uint64  `json:"freeBytes" cbor:"3,keyasint,omitzero"`
+	AvailableBytes uint64  `json:"availableBytes" cbor:"4,keyasint,omitzero"`
+	UsagePercent   float64 `json:"usagePercent" cbor:"5,keyasint,omitzero"`
+	SwapTotalBytes uint64  `json:"swapTotalBytes" cbor:"6,keyasint,omitzero"`
+	SwapUsedBytes  uint64  `json:"swapUsedBytes" cbor:"7,keyasint,omitzero"`
+	SwapFreeBytes  uint64  `json:"swapFreeBytes" cbor:"8,keyasint,omitzero"`
+	BufferedBytes  uint64  `json:"bufferedBytes" cbor:"9,keyasint,omitzero"`
+	CachedBytes    uint64  `json:"cachedBytes" cbor:"10,keyasint,omitzero"`
 }
 
 // DiskMetrics represents disk usage statistics for a mount point
 type DiskMetrics struct {
-	Device       string  `json:"device" cbor:"device"`
-	MountPoint   string  `json:"mountPoint" cbor:"mountPoint"`
-	FSType       string  `json:"fsType" cbor:"fsType"`
-	TotalBytes   uint64  `json:"totalBytes" cbor:"totalBytes"`
-	UsedBytes    uint64  `json:"usedBytes" cbor:"usedBytes"`
-	FreeBytes    uint64  `json:"freeBytes" cbor:"freeBytes"`
-	UsagePercent float64 `json:"usagePercent" cbor:"usagePercent"`
-	InodesTotal  uint64  `json:"inodesTotal" cbor:"inodesTotal"`
-	InodesUsed   uint64  `json:"inodesUsed" cbor:"inodesUsed"`
-	InodesFree   uint64  `json:"inodesFree" cbor:"inodesFree"`
-	ReadBytes    uint64  `json:"readBytes" cbor:"readBytes"`
-	WriteBytes   uint64  `json:"writeBytes" cbor:"writeBytes"`
-	ReadOps      uint64  `json:"readOps" cbor:"readOps"`
-	WriteOps     uint64  `json:"writeOps" cbor:"writeOps"`
+	Device       string  `json:"device" cbor:"1,keyasint,omitempty"`
+	MountPoint   string  `json:"mountPoint" cbor:"2,keyasint,omitempty"`
+	FSType       string  `json:"fsType" cbor:"3,keyasint,omitempty"`
+	TotalBytes   uint64  `json:"totalBytes" cbor:"4,keyasint,omitzero"`
+	UsedBytes    uint64  `json:"usedBytes" cbor:"5,keyasint,omitzero"`
+	FreeBytes    uint64  `json:"freeBytes" cbor:"6,keyasint,omitzero"`
+	UsagePercent float64 `json:"usagePercent" cbor:"7,keyasint,omitzero"`
+	InodesTotal  uint64  `json:"inodesTotal" cbor:"8,keyasint,omitzero"`
+	InodesUsed   uint64  `json:"inodesUsed" cbor:"9,keyasint,omitzero"`
+	InodesFree   uint64  `json:"inodesFree" cbor:"10,keyasint,omitzero"`
+	ReadBytes    uint64  `json:"readBytes" cbor:"11,keyasint,omitzero"`
+	WriteBytes   uint64  `json:"writeBytes" cbor:"12,keyasint,omitzero"`
+	ReadOps      uint64  `json:"readOps" cbor:"13,keyasint,omitzero"`
+	WriteOps     uint64  `json:"writeOps" cbor:"14,keyasint,omitzero"`
 }
 
 // NetworkMetrics represents network usage statistics
 type NetworkMetrics struct {
-	Interfaces     []NetworkInterfaceMetrics `json:"interfaces,omitempty" cbor:"interfaces,omitempty"`
-	TotalRxBytes   uint64                    `json:"totalRxBytes" cbor:"totalRxBytes"`
-	TotalTxBytes   uint64                    `json:"totalTxBytes" cbor:"totalTxBytes"`
-	TotalRxPackets uint64                    `json:"totalRxPackets" cbor:"totalRxPackets"`
-	TotalTxPackets uint64                    `json:"totalTxPackets" cbor:"totalTxPackets"`
-	TotalRxErrors  uint64                    `json:"totalRxErrors" cbor:"totalRxErrors"`
-	TotalTxErrors  uint64                    `json:"totalTxErrors" cbor:"totalTxErrors"`
-	TotalRxDropped uint64                    `json:"totalRxDropped" cbor:"totalRxDropped"`
-	TotalTxDropped uint64                    `json:"totalTxDropped" cbor:"totalTxDropped"`
+	Interfaces     []NetworkInterfaceMetrics `json:"interfaces,omitempty" cbor:"1,keyasint,omitempty"`
+	TotalRxBytes   uint64                    `json:"totalRxBytes" cbor:"2,keyasint,omitzero"`
+	TotalTxBytes   uint64                    `json:"totalTxBytes" cbor:"3,keyasint,omitzero"`
+	TotalRxPackets uint64                    `json:"totalRxPackets" cbor:"4,keyasint,omitzero"`
+	TotalTxPackets uint64                    `json:"totalTxPackets" cbor:"5,keyasint,omitzero"`
+	TotalRxErrors  uint64                    `json:"totalRxErrors" cbor:"6,keyasint,omitzero"`
+	TotalTxErrors  uint64                    `json:"totalTxErrors" cbor:"7,keyasint,omitzero"`
+	TotalRxDropped uint64                    `json:"totalRxDropped" cbor:"8,keyasint,omitzero"`
+	TotalTxDropped uint64                    `json:"totalTxDropped" cbor:"9,keyasint,omitzero"`
 }
 
 // NetworkInterfaceMetrics represents metrics for a single network interface
 type NetworkInterfaceMetrics struct {
-	MAC          string `json:"mac" cbor:"mac"`
-	RxBytes      uint64 `json:"rxBytes" cbor:"rxBytes"`
-	TxBytes      uint64 `json:"txBytes" cbor:"txBytes"`
-	RxPackets    uint64 `json:"rxPackets" cbor:"rxPackets"`
-	TxPackets    uint64 `json:"txPackets" cbor:"txPackets"`
-	RxErrors     uint64 `json:"rxErrors" cbor:"rxErrors"`
-	TxErrors     uint64 `json:"txErrors" cbor:"txErrors"`
-	RxDropped    uint64 `json:"rxDropped" cbor:"rxDropped"`
-	TxDropped    uint64 `json:"txDropped" cbor:"txDropped"`
-	MTU          int    `json:"mtu" cbor:"mtu"`
-	Speed        int64  `json:"speed" cbor:"speed"` // Mbps
-	IsUp         bool   `json:"isUp" cbor:"isUp"`
-	LinkQuality  int    `json:"linkQuality" cbor:"linkQuality"`
-	SignalLevel  int    `json:"signalLevel" cbor:"signalLevel"`
-	NoiseLevel   int    `json:"noiseLevel" cbor:"noiseLevel"`
-	TxRetry      int    `json:"txRetry" cbor:"txRetry"`
-	MissedBeacon int    `json:"missedBeacon" cbor:"missedBeacon"`
+	MAC          string `json:"mac" cbor:"1,keyasint,omitempty"`
+	RxBytes      uint64 `json:"rxBytes" cbor:"2,keyasint,omitzero"`
+	TxBytes      uint64 `json:"txBytes" cbor:"3,keyasint,omitzero"`
+	RxPackets    uint64 `json:"rxPackets" cbor:"4,keyasint,omitzero"`
+	TxPackets    uint64 `json:"txPackets" cbor:"5,keyasint,omitzero"`
+	RxErrors     uint64 `json:"rxErrors" cbor:"6,keyasint,omitzero"`
+	TxErrors     uint64 `json:"txErrors" cbor:"7,keyasint,omitzero"`
+	RxDropped    uint64 `json:"rxDropped" cbor:"8,keyasint,omitzero"`
+	TxDropped    uint64 `json:"txDropped" cbor:"9,keyasint,omitzero"`
+	MTU          int    `json:"mtu" cbor:"10,keyasint,omitzero"`
+	Speed        int64  `json:"speed" cbor:"11,keyasint,omitzero"`
+	IsUp         bool   `json:"isUp" cbor:"12,keyasint,omitzero"`
+	LinkQuality  int    `json:"linkQuality" cbor:"13,keyasint,omitzero"`
+	SignalLevel  int    `json:"signalLevel" cbor:"14,keyasint,omitzero"`
+	NoiseLevel   int    `json:"noiseLevel" cbor:"15,keyasint,omitzero"`
+	TxRetry      int    `json:"txRetry" cbor:"16,keyasint,omitzero"`
+	MissedBeacon int    `json:"missedBeacon" cbor:"17,keyasint,omitzero"`
 }
 
 // ContainerMetrics represents container-specific metrics
 type ContainerMetrics struct {
-	ContainerID     string  `json:"containerId" cbor:"containerId"`
-	ContainerName   string  `json:"containerName" cbor:"containerName"`
-	Image           string  `json:"image" cbor:"image"`
-	Status          string  `json:"status" cbor:"status"`
-	CPUPercent      float64 `json:"cpuPercent" cbor:"cpuPercent"`
-	MemoryUsed      uint64  `json:"memoryUsed" cbor:"memoryUsed"`
-	MemoryLimit     uint64  `json:"memoryLimit" cbor:"memoryLimit"`
-	MemoryPercent   float64 `json:"memoryPercent" cbor:"memoryPercent"`
-	NetworkRxBytes  uint64  `json:"networkRxBytes" cbor:"networkRxBytes"`
-	NetworkTxBytes  uint64  `json:"networkTxBytes" cbor:"networkTxBytes"`
-	BlockReadBytes  uint64  `json:"blockReadBytes" cbor:"blockReadBytes"`
-	BlockWriteBytes uint64  `json:"blockWriteBytes" cbor:"blockWriteBytes"`
-	PIDs            int     `json:"pids" cbor:"pids"`
+	ContainerID     string  `json:"containerId" cbor:"1,keyasint,omitempty"`
+	ContainerName   string  `json:"containerName" cbor:"2,keyasint,omitempty"`
+	Image           string  `json:"image" cbor:"3,keyasint,omitempty"`
+	Status          string  `json:"status" cbor:"4,keyasint,omitempty"`
+	CPUPercent      float64 `json:"cpuPercent" cbor:"5,keyasint,omitzero"`
+	MemoryUsed      uint64  `json:"memoryUsed" cbor:"6,keyasint,omitzero"`
+	MemoryLimit     uint64  `json:"memoryLimit" cbor:"7,keyasint,omitzero"`
+	MemoryPercent   float64 `json:"memoryPercent" cbor:"8,keyasint,omitzero"`
+	NetworkRxBytes  uint64  `json:"networkRxBytes" cbor:"9,keyasint,omitzero"`
+	NetworkTxBytes  uint64  `json:"networkTxBytes" cbor:"10,keyasint,omitzero"`
+	BlockReadBytes  uint64  `json:"blockReadBytes" cbor:"11,keyasint,omitzero"`
+	BlockWriteBytes uint64  `json:"blockWriteBytes" cbor:"12,keyasint,omitzero"`
+	PIDs            int     `json:"pids" cbor:"13,keyasint,omitzero"`
 }
 
 // SystemMetrics represents general system metrics
 type SystemMetrics struct {
-	Uptime       time.Duration      `json:"uptime" cbor:"uptime"`
-	BootTime     time.Time          `json:"bootTime" cbor:"bootTime"`
-	Temperature  float64            `json:"temperature" cbor:"temperature"`   // Celsius (Max/Hotspot)
-	Temperatures map[string]float64 `json:"temperatures" cbor:"temperatures"` // Detailed sensor readings
+	Uptime       time.Duration      `json:"uptime" cbor:"1,keyasint,omitzero"`
+	BootTime     time.Time          `json:"bootTime" cbor:"2,keyasint,omitzero"`
+	Temperature  float64            `json:"temperature" cbor:"3,keyasint,omitzero"`
+	Temperatures map[string]float64 `json:"temperatures" cbor:"4,keyasint,omitempty"`
 }
 
 // ProcessMetrics represents process-level metrics
 type ProcessMetrics struct {
-	TotalProcesses    int `json:"totalProcesses" cbor:"totalProcesses"`
-	RunningProcesses  int `json:"runningProcesses" cbor:"runningProcesses"`
-	SleepingProcesses int `json:"sleepingProcesses" cbor:"sleepingProcesses"`
-	ZombieProcesses   int `json:"zombieProcesses" cbor:"zombieProcesses"`
-	StoppedProcesses  int `json:"stoppedProcesses" cbor:"stoppedProcesses"`
+	TotalProcesses    int `json:"totalProcesses" cbor:"1,keyasint,omitzero"`
+	RunningProcesses  int `json:"runningProcesses" cbor:"2,keyasint,omitzero"`
+	SleepingProcesses int `json:"sleepingProcesses" cbor:"3,keyasint,omitzero"`
+	ZombieProcesses   int `json:"zombieProcesses" cbor:"4,keyasint,omitzero"`
+	StoppedProcesses  int `json:"stoppedProcesses" cbor:"5,keyasint,omitzero"`
 }
 
 func init() {

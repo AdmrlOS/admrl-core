@@ -14,56 +14,56 @@ const (
 
 // Message is the top-level envelope for all update protocol interactions.
 type Message struct {
-	CheckRequest     *UpdateCheckRequest     `json:"check_req,omitempty" cbor:"check_req,omitempty"`
-	ManifestResponse *UpdateManifestResponse `json:"manifest_resp,omitempty" cbor:"manifest_resp,omitempty"`
-	StateRequest     *StateRequest           `json:"state_req,omitempty" cbor:"state_req,omitempty"`
-	StateResponse    *StateResponse          `json:"state_resp,omitempty" cbor:"state_resp,omitempty"`
+	CheckRequest     *UpdateCheckRequest     `json:"check_req,omitempty" cbor:"1,keyasint,omitempty"`
+	ManifestResponse *UpdateManifestResponse `json:"manifest_resp,omitempty" cbor:"2,keyasint,omitempty"`
+	StateRequest     *StateRequest           `json:"state_req,omitempty" cbor:"3,keyasint,omitempty"`
+	StateResponse    *StateResponse          `json:"state_resp,omitempty" cbor:"4,keyasint,omitempty"`
 }
 
 // UpdateCheckRequest is sent by the device to the manager/cloud.
 type UpdateCheckRequest struct {
-	Header SystemHeader `json:"header" cbor:"header"`
-	State  SystemState  `json:"state" cbor:"state"`
+	Header SystemHeader `json:"header" cbor:"1,keyasint"`
+	State  SystemState  `json:"state" cbor:"2,keyasint"`
 }
 
 // UpdateManifestResponse is returned by the manager or pushed to the device.
 type UpdateManifestResponse struct {
-	Available bool           `json:"available" cbor:"available"`
-	Manifest  UpdateManifest `json:"manifest" cbor:"manifest"`
+	Available bool           `json:"available" cbor:"1,keyasint,omitzero"`
+	Manifest  UpdateManifest `json:"manifest" cbor:"2,keyasint,omitempty"`
 }
 
 type StateRequest struct {
-	RequestID string `json:"request_id" cbor:"request_id"`
+	RequestID string `json:"request_id" cbor:"1,keyasint"`
 }
 
 type StateResponse struct {
-	RequestID string       `json:"request_id" cbor:"request_id"`
-	Header    SystemHeader `json:"header" cbor:"header"`
-	State     SystemState  `json:"state" cbor:"state"`
+	RequestID string       `json:"request_id" cbor:"1,keyasint"`
+	Header    SystemHeader `json:"header" cbor:"2,keyasint"`
+	State     SystemState  `json:"state" cbor:"3,keyasint"`
 }
 
 type SystemHeader struct {
-	Architecture string `json:"architecture" cbor:"architecture"` // e.g. "amd64", "arm64"
-	DeviceID     string `json:"device_id" cbor:"device_id"`       // Optional, usually inferred from P2P Stream PeerID
+	Architecture string `json:"architecture" cbor:"1,keyasint"`
+	DeviceID     string `json:"device_id,omitempty" cbor:"2,keyasint,omitempty"`
 }
 
 type SystemState struct {
-	InitVersion    string `json:"init_version" cbor:"init_version"`
-	RootfsVersion  string `json:"rootfs_version" cbor:"rootfs_version"`
-	ModulesVersion string `json:"modules_version" cbor:"modules_version"`
-	PendingAction  string `json:"pending_action" cbor:"pending_action"`
+	InitVersion    string `json:"init_version" cbor:"1,keyasint"`
+	RootfsVersion  string `json:"rootfs_version" cbor:"2,keyasint"`
+	ModulesVersion string `json:"modules_version" cbor:"3,keyasint"`
+	PendingAction  string `json:"pending_action,omitempty" cbor:"4,keyasint,omitempty"`
 }
 
 type UpdateManifest struct {
-	Operations  []UpdateOperation `json:"operations" cbor:"operations"`
-	FinalAction string            `json:"final_action" cbor:"final_action"` // "reboot", "restart_init", "none"
+	Operations  []UpdateOperation `json:"operations" cbor:"1,keyasint,omitempty"`
+	FinalAction string            `json:"final_action" cbor:"2,keyasint"`
 }
 
 type UpdateOperation struct {
-	Component string `json:"component" cbor:"component"` // "init", "rootfs"
-	Version   string `json:"version" cbor:"version"`
-	URL       string `json:"url" cbor:"url"`
-	SHA256    string `json:"sha256" cbor:"sha256"`
+	Component string `json:"component" cbor:"1,keyasint"`
+	Version   string `json:"version" cbor:"2,keyasint"`
+	URL       string `json:"url" cbor:"3,keyasint"`
+	SHA256    string `json:"sha256" cbor:"4,keyasint"`
 }
 
 func init() {

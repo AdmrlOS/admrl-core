@@ -11,20 +11,20 @@ const AdmiralCacheManifestProtocol = "/admiral/image/cache_manifest/1.0.0"
 
 // Image describes a container image available on the host.
 type Image struct {
-	ID      string    `json:"id" cbor:"id"`
-	Tags    []string  `json:"tags,omitempty" cbor:"tags,omitempty"`
-	Created time.Time `json:"created" cbor:"created"`
-	Size    int64     `json:"size" cbor:"size"`
+	ID      string    `json:"id" cbor:"1,keyasint,omitempty"`
+	Tags    []string  `json:"tags,omitempty" cbor:"2,keyasint,omitempty"`
+	Created time.Time `json:"created" cbor:"3,keyasint,omitempty"`
+	Size    int64     `json:"size" cbor:"4,keyasint,omitempty"`
 }
 
 // CreateImageRequest is a request to pull/cache an image on the device.
 type CreateImageRequest struct {
-	ImageName string `json:"imageName" cbor:"imageName"` // e.g., "docker.io/library/ubuntu:latest"
+	ImageName string `json:"imageName" cbor:"1,keyasint,omitempty"` // e.g., "docker.io/library/ubuntu:latest"
 }
 
 // ImageManifest defines the set of images that should be cached on a node.
 type ImageManifest struct {
-	ImageNames []string `json:"imageNames" cbor:"imageNames"`
+	ImageNames []string `json:"imageNames" cbor:"1,keyasint,omitempty"`
 }
 
 // GetCacheManifestRequest is a request from an edge node for its cache manifest.
@@ -33,8 +33,8 @@ type GetCacheManifestRequest struct{}
 // DeleteImageRequest is a request to delete an image from the device.
 type DeleteImageRequest struct {
 	// The ID or name of the image to delete.
-	ImageID string `json:"imageId" cbor:"imageId"`
-	Force   bool   `json:"force" cbor:"force"`
+	ImageID string `json:"imageId" cbor:"1,keyasint,omitempty"`
+	Force   bool   `json:"force" cbor:"2,keyasint,omitempty"`
 }
 
 // ListImagesRequest is a request to list images. It is empty for now but can be extended with filters.
@@ -42,24 +42,24 @@ type ListImagesRequest struct{}
 
 // ListImagesResponse is the response containing the list of images.
 type ListImagesResponse struct {
-	Images []Image `json:"images,omitempty" cbor:"images,omitempty"`
-	Error  string  `json:"error,omitempty" cbor:"error,omitempty"`
+	Images []Image `json:"images,omitempty" cbor:"1,keyasint,omitempty"`
+	Error  string  `json:"error,omitempty" cbor:"2,keyasint,omitempty"`
 }
 
 // DeleteImageResponse is the response to a DeleteImageRequest.
 type DeleteImageResponse struct {
-	Error string `json:"error,omitempty" cbor:"error,omitempty"` // Empty if successful
+	Error string `json:"error,omitempty" cbor:"1,keyasint,omitempty"` // Empty if successful
 }
 
 // ImageManagementMessage is an envelope for all image-related p2p communication.
 type ImageManagementMessage struct {
 	// Requests - one of these should be set
-	ListRequest   *ListImagesRequest  `json:"listRequest,omitempty" cbor:"listRequest,omitempty"`
-	DeleteRequest *DeleteImageRequest `json:"deleteRequest,omitempty" cbor:"deleteRequest,omitempty"`
+	ListRequest   *ListImagesRequest  `json:"listRequest,omitempty" cbor:"1,keyasint,omitempty"`
+	DeleteRequest *DeleteImageRequest `json:"deleteRequest,omitempty" cbor:"2,keyasint,omitempty"`
 
 	// Responses - one of these will be set
-	ListResponse   *ListImagesResponse  `json:"listResponse,omitempty" cbor:"listResponse,omitempty"`
-	DeleteResponse *DeleteImageResponse `json:"deleteResponse,omitempty" cbor:"deleteResponse,omitempty"`
+	ListResponse   *ListImagesResponse  `json:"listResponse,omitempty" cbor:"3,keyasint,omitempty"`
+	DeleteResponse *DeleteImageResponse `json:"deleteResponse,omitempty" cbor:"4,keyasint,omitempty"`
 }
 
 func init() {

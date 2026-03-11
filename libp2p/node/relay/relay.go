@@ -269,6 +269,20 @@ func (ren *RelayEdgeNotifier) Connected(_ network.Network, conn network.Conn) {
 
 	// FIX: run asynchronously
 	go func(c network.Conn, eid peer.ID) {
+
+		remoteAddr := conn.RemoteMultiaddr().String()
+		protocol := "TCP"
+		if strings.Contains(remoteAddr, "quic") || strings.Contains(remoteAddr, "udp") {
+			protocol = "UDP (QUIC)"
+		}
+
+		logger.Info("Connection Opened",
+			"peer", conn.RemotePeer().ShortString(),
+			"addr", remoteAddr,
+			"proto", protocol,
+			"direction", conn.Stat().Direction.String(),
+		)
+
 		// We need x milliseconds to allow the backend time to write its record to Redis before we check it.
 		time.Sleep(500 * time.Millisecond)
 
@@ -309,6 +323,8 @@ func (ren *RelayEdgeNotifier) Disconnected(nynet network.Network, conn network.C
 	if remotePeerID == ren.host.ID() {
 		return
 	}
+
+	logger.Info("Connection Closed", "peer", conn.RemotePeer().ShortString())
 
 	ren.mu.Lock()
 	state, exists := ren.managedEdges[remotePeerID]
