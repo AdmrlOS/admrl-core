@@ -1,12 +1,8 @@
 package container
 
 import (
-	"bytes"
-	"encoding/gob"
 	"time"
 )
-
-const AdmiralContainerProtocol = "/admiral/container/1.0.0"
 
 // ContainerMessage is a versatile message for the container protocol.
 type ContainerMessage struct {
@@ -59,6 +55,16 @@ type Configuration struct {
 	UpdatedAt    time.Time             `json:"updatedAt,omitempty" cbor:"10,keyasint,omitempty,omitzero"`
 	Version      int                   `json:"version,omitempty" cbor:"11,keyasint,omitempty,omitzero"`
 	Volumes      map[string]Volume     `json:"volumes,omitempty" cbor:"12,keyasint,omitempty,omitzero"`
+	Auth         *AuthConfig           `json:"auth,omitempty" cbor:"13,keyasint,omitempty,omitzero"`
+}
+
+// AuthConfig contains authorization information for connecting to a Registry
+type AuthConfig struct {
+	Username      string `json:"username,omitempty" cbor:"1,keyasint,omitempty,omitzero"`
+	Password      string `json:"password,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
+	Auth          string `json:"auth,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
+	IdentityToken string `json:"identitytoken,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
+	RegistryToken string `json:"registrytoken,omitempty" cbor:"5,keyasint,omitempty,omitzero"`
 }
 
 type DeviceIdentification struct {
@@ -98,43 +104,4 @@ type Volume struct {
 	Source      string   `json:"source,omitempty" cbor:"1,keyasint,omitempty,omitzero"`
 	Destination string   `json:"destination,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
 	Options     []string `json:"options,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
-}
-
-func init() {
-	// Register types with gob for serialization
-	gob.Register(ContainerMessage{})
-	gob.Register(ContainerCommand{})
-	gob.Register(ContainerStatus{})
-	gob.Register(CommandResult{})
-	gob.Register(Configuration{})
-	gob.Register(Mount{})
-	gob.Register(Options{})
-	gob.Register(Volume{})
-	gob.Register(Port{})
-	gob.Register(map[string]string{})
-	gob.Register(map[string]Volume{})
-	gob.Register([]string{})
-	gob.Register([]Mount{})
-	gob.Register([]Port{})
-}
-
-// Encode serializes the ContainerMessage using gob encoding
-func (m *ContainerMessage) Encode() ([]byte, error) {
-	var buf bytes.Buffer
-	encoder := gob.NewEncoder(&buf)
-	if err := encoder.Encode(m); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
-// DecodeContainerMessage deserializes a ContainerMessage from gob encoding
-func DecodeContainerMessage(data []byte) (*ContainerMessage, error) {
-	var msg ContainerMessage
-	buf := bytes.NewBuffer(data)
-	decoder := gob.NewDecoder(buf)
-	if err := decoder.Decode(&msg); err != nil {
-		return nil, err
-	}
-	return &msg, nil
 }

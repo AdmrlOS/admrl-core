@@ -1,13 +1,8 @@
 package image
 
 import (
-	"bytes"
-	"encoding/gob"
 	"time"
 )
-
-const AdmiralImageProtocol = "/admiral/image/1.0.0"
-const AdmiralCacheManifestProtocol = "/admiral/image/cache_manifest/1.0.0"
 
 // Image describes a container image available on the host.
 type Image struct {
@@ -60,50 +55,4 @@ type ImageManagementMessage struct {
 	// Responses - one of these will be set
 	ListResponse   *ListImagesResponse  `json:"listResponse,omitempty" cbor:"3,keyasint,omitempty"`
 	DeleteResponse *DeleteImageResponse `json:"deleteResponse,omitempty" cbor:"4,keyasint,omitempty"`
-}
-
-func init() {
-	// Register image API types
-	gob.Register(Image{})
-	gob.Register([]Image{})
-	gob.Register(CreateImageRequest{})
-	gob.Register(ImageManifest{})
-	gob.Register(GetCacheManifestRequest{})
-	gob.Register(DeleteImageRequest{})
-	gob.Register(ListImagesRequest{})
-	gob.Register(ListImagesResponse{})
-	gob.Register(DeleteImageResponse{})
-	gob.Register(ImageManagementMessage{})
-}
-
-// Encode serializes the Image using gob encoding
-func (c *Image) Encode() ([]byte, error) {
-	var buf bytes.Buffer
-	encoder := gob.NewEncoder(&buf)
-	if err := encoder.Encode(c); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
-// DecodeImage deserializes a Image from gob encoding
-func DecodeImage(data []byte) (*Image, error) {
-	var image Image
-	buf := bytes.NewBuffer(data)
-	decoder := gob.NewDecoder(buf)
-	if err := decoder.Decode(&image); err != nil {
-		return nil, err
-	}
-	return &image, nil
-}
-
-// DecodeImageManifest deserializes a ImageManifest from gob encoding
-func DecodeImageManifest(data []byte) (*ImageManifest, error) {
-	var manifest ImageManifest
-	buf := bytes.NewBuffer(data)
-	decoder := gob.NewDecoder(buf)
-	if err := decoder.Decode(&manifest); err != nil {
-		return nil, err
-	}
-	return &manifest, nil
 }

@@ -1,13 +1,8 @@
 package metrics
 
 import (
-	"bytes"
-	"encoding/gob"
 	"time"
 )
-
-const AdmiralMetricsProtocol = "/admiral/metrics/1.0.0"
-const AdmiralMetricsBatchProtocol = "/admiral/metrics/batch/1.0.0"
 
 // DeviceMetrics represents comprehensive system metrics from a device
 type DeviceMetrics struct {
@@ -20,6 +15,17 @@ type DeviceMetrics struct {
 	Container *ContainerMetrics `json:"container,omitempty" cbor:"7,keyasint,omitempty"`
 	System    *SystemMetrics    `json:"system,omitempty" cbor:"8,keyasint,omitempty"`
 	Processes *ProcessMetrics   `json:"processes,omitempty" cbor:"9,keyasint,omitempty"`
+	Bluetooth *BluetoothMetrics `json:"bluetooth,omitempty" cbor:"10,keyasint,omitempty"`
+}
+
+// BluetoothMetrics represents BLE presence and telemetry data
+type BluetoothMetrics struct {
+	PeakRSSI       float64 `json:"peakRssi" cbor:"1,keyasint,omitzero"`
+	RoomBoundary   float64 `json:"roomBoundary" cbor:"2,keyasint,omitzero"`
+	CloseCount     int     `json:"closeCount" cbor:"3,keyasint,omitzero"`
+	FarCount       int     `json:"farCount" cbor:"4,keyasint,omitzero"`
+	AppleEcosystem int     `json:"appleEcosystem" cbor:"5,keyasint,omitzero"`
+	GenericCount   int     `json:"genericCount" cbor:"6,keyasint,omitzero"`
 }
 
 // CPUMetrics represents CPU usage statistics
@@ -68,15 +74,16 @@ type DiskMetrics struct {
 
 // NetworkMetrics represents network usage statistics
 type NetworkMetrics struct {
-	Interfaces     []NetworkInterfaceMetrics `json:"interfaces,omitempty" cbor:"1,keyasint,omitempty"`
-	TotalRxBytes   uint64                    `json:"totalRxBytes" cbor:"2,keyasint,omitzero"`
-	TotalTxBytes   uint64                    `json:"totalTxBytes" cbor:"3,keyasint,omitzero"`
-	TotalRxPackets uint64                    `json:"totalRxPackets" cbor:"4,keyasint,omitzero"`
-	TotalTxPackets uint64                    `json:"totalTxPackets" cbor:"5,keyasint,omitzero"`
-	TotalRxErrors  uint64                    `json:"totalRxErrors" cbor:"6,keyasint,omitzero"`
-	TotalTxErrors  uint64                    `json:"totalTxErrors" cbor:"7,keyasint,omitzero"`
-	TotalRxDropped uint64                    `json:"totalRxDropped" cbor:"8,keyasint,omitzero"`
-	TotalTxDropped uint64                    `json:"totalTxDropped" cbor:"9,keyasint,omitzero"`
+	Interfaces      []NetworkInterfaceMetrics `json:"interfaces,omitempty" cbor:"1,keyasint,omitempty"`
+	TotalRxBytes    uint64                    `json:"totalRxBytes" cbor:"2,keyasint,omitzero"`
+	TotalTxBytes    uint64                    `json:"totalTxBytes" cbor:"3,keyasint,omitzero"`
+	TotalRxPackets  uint64                    `json:"totalRxPackets" cbor:"4,keyasint,omitzero"`
+	TotalTxPackets  uint64                    `json:"totalTxPackets" cbor:"5,keyasint,omitzero"`
+	TotalRxErrors   uint64                    `json:"totalRxErrors" cbor:"6,keyasint,omitzero"`
+	TotalTxErrors   uint64                    `json:"totalTxErrors" cbor:"7,keyasint,omitzero"`
+	TotalRxDropped  uint64                    `json:"totalRxDropped" cbor:"8,keyasint,omitzero"`
+	TotalTxDropped  uint64                    `json:"totalTxDropped" cbor:"9,keyasint,omitzero"`
+	ConnectionState bool                      `json:"connectionState" cbor:"10,keyasint,omitzero"`
 }
 
 // NetworkInterfaceMetrics represents metrics for a single network interface
@@ -132,43 +139,4 @@ type ProcessMetrics struct {
 	SleepingProcesses int `json:"sleepingProcesses" cbor:"3,keyasint,omitzero"`
 	ZombieProcesses   int `json:"zombieProcesses" cbor:"4,keyasint,omitzero"`
 	StoppedProcesses  int `json:"stoppedProcesses" cbor:"5,keyasint,omitzero"`
-}
-
-func init() {
-	// Register types with gob for serialization
-	gob.Register(DeviceMetrics{})
-	gob.Register([]DeviceMetrics{})
-	gob.Register(&CPUMetrics{})
-	gob.Register(&MemoryMetrics{})
-	gob.Register(DiskMetrics{})
-	gob.Register(&NetworkMetrics{})
-	gob.Register(NetworkInterfaceMetrics{})
-	gob.Register(&ContainerMetrics{})
-	gob.Register(&SystemMetrics{})
-	gob.Register(&ProcessMetrics{})
-	gob.Register([]DiskMetrics{})
-	gob.Register([]NetworkInterfaceMetrics{})
-	gob.Register([]float64{})
-	gob.Register(map[string]float64{})
-}
-
-// Encode serializes the DeviceMetrics using gob encoding
-func (m *DeviceMetrics) Encode() ([]byte, error) {
-	var buf bytes.Buffer
-	encoder := gob.NewEncoder(&buf)
-	if err := encoder.Encode(m); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
-// DecodeDeviceMetrics deserializes DeviceMetrics from gob encoding
-func DecodeDeviceMetrics(data []byte) (*DeviceMetrics, error) {
-	var metrics DeviceMetrics
-	buf := bytes.NewBuffer(data)
-	decoder := gob.NewDecoder(buf)
-	if err := decoder.Decode(&metrics); err != nil {
-		return nil, err
-	}
-	return &metrics, nil
 }

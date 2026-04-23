@@ -1,12 +1,8 @@
 package network
 
 import (
-	"bytes"
-	"encoding/gob"
 	"time"
 )
-
-const AdmiralNetworkProtocol = "/admiral/network/1.0.0"
 
 type NetworkMessage struct {
 	Configuration *NetworkConfiguration `json:"configuration,omitempty" cbor:"1,keyasint,omitempty,omitzero"`
@@ -95,11 +91,18 @@ type BridgeConfig struct {
 	IP         *IPSettings `json:"ip,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
 }
 
+// ProxyConfig defines proxy settings for an interface or network
+type ProxyConfig struct {
+	Server    string `json:"server" cbor:"1,keyasint,omitempty,omitzero"`
+	IgnoreTLS bool   `json:"ignoreTls" cbor:"2,keyasint,omitempty,omitzero"`
+}
+
 // IPSettings: Reusable IP Configuration
 type IPSettings struct {
-	DhcpV4 bool      `json:"dhcpV4" cbor:"1,keyasint,omitempty,omitzero"`
-	IPv4   *IPConfig `json:"ipv4,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
-	IPv6   *IPConfig `json:"ipv6,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
+	DhcpV4 bool         `json:"dhcpV4" cbor:"1,keyasint,omitempty,omitzero"`
+	IPv4   *IPConfig    `json:"ipv4,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
+	IPv6   *IPConfig    `json:"ipv6,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
+	Proxy  *ProxyConfig `json:"proxy,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
 }
 
 type IPConfig struct {
@@ -154,43 +157,4 @@ type ScannedNetwork struct {
 	SSID     string `json:"ssid" cbor:"1,keyasint,omitempty,omitzero"`
 	Strength int    `json:"strength" cbor:"2,keyasint,omitempty,omitzero"`
 	Security string `json:"security" cbor:"3,keyasint,omitempty,omitzero"`
-}
-
-func init() {
-	gob.Register(NetworkMessage{})
-	gob.Register(NetworkConfiguration{})
-	gob.Register(InterfaceConfig{})
-	gob.Register(WifiDevice{})
-	gob.Register(EthernetConfig{})
-	gob.Register(ClientNetwork{})
-	gob.Register(AccessPointConfig{})
-	gob.Register(BridgeConfig{})
-	gob.Register(IPSettings{})
-	gob.Register(IPConfig{})
-	gob.Register(NetworkStatus{})
-	gob.Register(InterfaceStatus{})
-	gob.Register(AddressStatus{})
-	gob.Register(WifiStatus{})
-	gob.Register(ScannedNetwork{})
-	gob.Register([]string{})
-	gob.Register([]ClientNetwork{})
-}
-
-func (m *NetworkMessage) Encode() ([]byte, error) {
-	var buf bytes.Buffer
-	encoder := gob.NewEncoder(&buf)
-	if err := encoder.Encode(m); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
-}
-
-func DecodeNetworkMessage(data []byte) (*NetworkMessage, error) {
-	var msg NetworkMessage
-	buf := bytes.NewBuffer(data)
-	decoder := gob.NewDecoder(buf)
-	if err := decoder.Decode(&msg); err != nil {
-		return nil, err
-	}
-	return &msg, nil
 }
