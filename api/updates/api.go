@@ -1,90 +1,62 @@
 package updates
 
-import (
-	"bytes"
-	"encoding/gob"
-)
-
-const AdmiralUpdatesProtocol = "/admiral/updates/1.0.0"
-
-// UpdateMessage is a versatile message for the update protocol.
-// Different fields are populated depending on the message's purpose.
-type UpdateMessage struct {
-	// Client -> Server: To check for updates based on current versions.
-	CheckForUpdate *CurrentVersions `json:"checkForUpdate,omitempty"`
-
-	// Server -> Client: To command a client to perform a specific update.
-	PerformUpdate *UpdateCommand `json:"performUpdate,omitempty"`
-
-	// Client -> Server: To request a list of available versions.
-	GetAvailable *GetAvailableRequest `json:"getAvailable,omitempty"`
-
-	// Server -> Client: To respond with a list of available versions and URLs.
-	AvailableReleases *AvailableReleases `json:"availableReleases,omitempty"`
+// Message is the top-level envelope for all update protocol interactions.
+type Message struct {
+	CheckRequest     *UpdateCheckRequest     `json:"check_req,omitempty" cbor:"1,keyasint,omitempty"`
+	ManifestResponse *UpdateManifestResponse `json:"manifest_resp,omitempty" cbor:"2,keyasint,omitempty"`
+	StateRequest     *StateRequest           `json:"state_req,omitempty" cbor:"3,keyasint,omitempty"`
+	StateResponse    *StateResponse          `json:"state_resp,omitempty" cbor:"4,keyasint,omitempty"`
 }
 
-// CurrentVersions is sent by a client with its current state.
-type CurrentVersions struct {
-	CoreVersion       string            `json:"coreVersion"`
-	SupervisorVersion string            `json:"supervisorVersion"`
-	ModuleVersions    map[string]string `json:"moduleVersions"`
+// UpdateCheckRequest is sent by the device to the manager/cloud.
+type UpdateCheckRequest struct {
+	Header SystemHeader `json:"header" cbor:"1,keyasint"`
+	State  SystemState  `json:"state" cbor:"2,keyasint"`
 }
 
-// UpdateCommand is sent by the server to instruct a client to update.
-type UpdateCommand struct {
-	Component string `json:"component"` // "core", "supervisor", or module name
-	Version   string `json:"version"`
-	URL       string `json:"url"`
+// UpdateManifestResponse is returned by the manager or pushed to the device.
+type UpdateManifestResponse struct {
+	Available bool            `json:"available" cbor:"1,keyasint,omitzero"`
+	Manifest  *UpdateManifest `json:"manifest" cbor:"2,keyasint,omitempty"`
 }
 
-// GetAvailableRequest is sent by a client to ask for available software.
-type GetAvailableRequest struct {
-	// If empty, query all. Otherwise, filter for specific components.
-	Components []string `json:"components,omitempty"`
+type StateRequest struct {
+	RequestID string `json:"request_id" cbor:"1,keyasint"`
 }
 
-// AvailableReleases contains a list of software releases with download URLs.
-type AvailableReleases struct {
-	Releases []ReleaseInfo `json:"releases"`
+type StateResponse struct {
+	RequestID string       `json:"request_id" cbor:"1,keyasint"`
+	Header    SystemHeader `json:"header" cbor:"2,keyasint"`
+	State     SystemState  `json:"state" cbor:"3,keyasint"`
 }
 
-// ReleaseInfo describes a single software release.
-type ReleaseInfo struct {
-	Component string `json:"component"` // "core", "supervisor", or module name
-	Version   string `json:"version"`
-	URL       string `json:"url"`
+type SystemHeader struct {
+	Architecture string `json:"architecture" cbor:"1,keyasint"`
+	DeviceID     string `json:"device_id,omitempty" cbor:"2,keyasint,omitempty"`
+	Board        string `json:"board" cbor:"3,keyasint"`
+	Model        string `json:"model,omitempty" cbor:"4,keyasint,omitempty"`
+	HardwareRev  string `json:"hardware_rev,omitempty" cbor:"5,keyasint,omitempty"`
 }
 
-func init() {
-	// Register types with gob for serialization
-	gob.Register(UpdateMessage{})
-	gob.Register(CurrentVersions{})
-	gob.Register(UpdateCommand{})
-	gob.Register(GetAvailableRequest{})
-	gob.Register(AvailableReleases{})
-	gob.Register(ReleaseInfo{})
-	gob.Register([]ReleaseInfo{})
-	gob.Register(map[string]string{})
-	gob.Register([]string{})
+type SystemState struct {
+	InitVersion    string `json:"init_version" cbor:"1,keyasint"`
+	RootfsVersion  string `json:"rootfs_version" cbor:"2,keyasint"`
+	ModulesVersion string `json:"modules_version" cbor:"3,keyasint"`
+	PendingAction  string `json:"pending_action,omitempty" cbor:"4,keyasint,omitempty"`
 }
 
-// Encode serializes the UpdateMessage using gob encoding
-func (m *UpdateMessage) Encode() ([]byte, error) {
-	var buf bytes.Buffer
-	encoder := gob.NewEncoder(&buf)
-	if err := encoder.Encode(m); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+type UpdateManifest struct {
+	Operations  []UpdateOperation `json:"operations" cbor:"1,keyasint,omitempty"`
+	FinalAction string            `json:"final_action" cbor:"2,keyasint"`
+	TargetArch  string            `json:"target_arch" cbor:"3,keyasint"`
+	TargetBoard string            `json:"target_board" cbor:"4,keyasint"`
 }
 
-// DecodeUpdateMessage deserializes UpdateMessage from gob encoding
-func DecodeUpdateMessage(data []byte) (*UpdateMessage, error) {
-	var msg UpdateMessage
-	buf := bytes.NewBuffer(data)
-	decoder := gob.NewDecoder(buf)
-	if err := decoder.Decode(&msg); err != nil {
-		return nil, err
-	}
-	return &msg, nil
+type UpdateOperation struct {
+	Component string            `json:"component" cbor:"1,keyasint"`
+	Version   string            `json:"version" cbor:"2,keyasint"`
+	URL       string            `json:"url" cbor:"3,keyasint"`
+	SHA256    string            `json:"sha256" cbor:"4,keyasint"`
+	Force     bool              `json:"force,omitempty" cbor:"5,keyasint,omitempty"`
+	Requires  map[string]string `json:"requires,omitempty" cbor:"6,keyasint,omitempty"`
 }

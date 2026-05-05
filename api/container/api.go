@@ -56,15 +56,25 @@ type Configuration struct {
 	Version      int                   `json:"version,omitempty" cbor:"11,keyasint,omitempty,omitzero"`
 	Volumes      map[string]Volume     `json:"volumes,omitempty" cbor:"12,keyasint,omitempty,omitzero"`
 	Auth         *AuthConfig           `json:"auth,omitempty" cbor:"13,keyasint,omitempty,omitzero"`
+	NFSMounts    []NFSMount            `json:"nfsMounts,omitempty" cbor:"14,keyasint,omitempty,omitzero"`
 }
 
 // AuthConfig contains authorization information for connecting to a Registry
 type AuthConfig struct {
-	Username      string `json:"username,omitempty" cbor:"1,keyasint,omitempty,omitzero"`
-	Password      string `json:"password,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
-	Auth          string `json:"auth,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
-	IdentityToken string `json:"identitytoken,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
-	RegistryToken string `json:"registrytoken,omitempty" cbor:"5,keyasint,omitempty,omitzero"`
+	Username      string         `json:"username,omitempty" cbor:"1,keyasint,omitempty,omitzero"`
+	Password      string         `json:"password,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
+	Auth          string         `json:"auth,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
+	IdentityToken string         `json:"identitytoken,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
+	RegistryToken string         `json:"registrytoken,omitempty" cbor:"5,keyasint,omitempty,omitzero"`
+	AWS           *AWSAuthConfig `json:"aws,omitempty" cbor:"6,keyasint,omitempty,omitzero"`
+}
+
+// AWSAuthConfig contains specific credentials for authenticating against AWS ECR
+type AWSAuthConfig struct {
+	Region          string `json:"region,omitempty" cbor:"1,keyasint,omitempty,omitzero"`
+	AccessKeyID     string `json:"accessKeyId,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
+	SecretAccessKey string `json:"secretAccessKey,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
+	SessionToken    string `json:"sessionToken,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
 }
 
 type DeviceIdentification struct {
@@ -90,18 +100,54 @@ type Mount struct {
 type Options struct {
 	// If true, the workloads manages the screen/inputs.
 	// If false, the Admiral Status UI remains the active TTY owner.
-	Interactive    *bool    `json:"interactive,omitempty" cbor:"1,keyasint,omitempty,omitzero"`
-	HostNamespaces []string `json:"namespaces,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
-	HostResolvconf bool     `json:"useHostResolv,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
-	HostHostsFile  bool     `json:"useHostHosts,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
-	IsolateDevices bool     `json:"isolateDevices,omitempty" cbor:"5,keyasint,omitempty,omitzero"`
-	ReadOnlyRoot   bool     `json:"readOnlyRoot,omitempty" cbor:"6,keyasint,omitempty,omitzero"`
-	EphemeralRoot  bool     `json:"ephemeralRoot,omitempty" cbor:"7,keyasint,omitempty,omitzero"`
-	RetentionLimit int      `json:"retentionLimit,omitempty" cbor:"8,keyasint,omitempty,omitzero"`
+	Interactive    *bool                `json:"interactive,omitempty" cbor:"1,keyasint,omitempty,omitzero"`
+	HostNamespaces []string             `json:"namespaces,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
+	HostResolvconf bool                 `json:"useHostResolv,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
+	HostHostsFile  bool                 `json:"useHostHosts,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
+	IsolateDevices bool                 `json:"isolateDevices,omitempty" cbor:"5,keyasint,omitempty,omitzero"`
+	ReadOnlyRoot   bool                 `json:"readOnlyRoot,omitempty" cbor:"6,keyasint,omitempty,omitzero"`
+	EphemeralRoot  bool                 `json:"ephemeralRoot,omitempty" cbor:"7,keyasint,omitempty,omitzero"`
+	RetentionLimit int                  `json:"retentionLimit,omitempty" cbor:"8,keyasint,omitempty,omitzero"`
+	ImageCleaning  *ImageCleaningPolicy `json:"imageCleaning,omitempty" cbor:"9,keyasint,omitempty,omitzero"`
+	AutoUpdate     *AutoUpdateConfig    `json:"autoUpdate,omitempty" cbor:"10,keyasint,omitempty,omitzero"`
+	ExposeDBus     bool                 `json:"exposeDBus,omitempty" cbor:"11,keyasint,omitempty,omitzero"`
+}
+
+// AutoUpdateConfig defines cron-based image update schedules
+type AutoUpdateConfig struct {
+	Schedule string `json:"schedule,omitempty" cbor:"1,keyasint,omitempty,omitzero"` // Cron expression, e.g. "0 3 * * *"
+	Jitter   string `json:"jitter,omitempty" cbor:"2,keyasint,omitempty,omitzero"`   // Random delay bounded by duration, e.g. "30m"
 }
 
 type Volume struct {
 	Source      string   `json:"source,omitempty" cbor:"1,keyasint,omitempty,omitzero"`
 	Destination string   `json:"destination,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
 	Options     []string `json:"options,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
+}
+
+// NFSMount represents a network file system mount configuration
+type NFSMount struct {
+	Server      string   `json:"server" cbor:"1,keyasint,omitempty,omitzero"`
+	Path        string   `json:"path" cbor:"2,keyasint,omitempty,omitzero"`
+	Destination string   `json:"destination" cbor:"3,keyasint,omitempty,omitzero"`
+	Options     []string `json:"options,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
+}
+
+// ImageCleaningPolicy controls how stale container images are removed on the device.
+type ImageCleaningPolicy struct {
+	// Enabled turns the cleaner on/off. If false, the device will never prune images.
+	Enabled bool `json:"enabled" cbor:"1,keyasint,omitempty,omitzero"`
+	// RetentionCount is the number of most-recent image versions to keep per repository.
+	// 0 = unlimited (only age-based cleanup applies).
+	RetentionCount int `json:"retentionCount,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
+	// MaxAgeDays removes images older than N days (based on pull time / last use).
+	// 0 = no age-based cleanup.
+	MaxAgeDays int `json:"maxAgeDays,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
+	// PruneOnUpdate, if true, cleans stale images immediately after a successful
+	// image pull/update instead of waiting for the next scheduled run.
+	PruneOnUpdate bool `json:"pruneOnUpdate,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
+	// PruneDangling removes untagged/dangling images.
+	PruneDangling bool `json:"pruneDangling,omitempty" cbor:"5,keyasint,omitempty,omitzero"`
+	// IntervalHours is how often the scheduled cleaner runs. 0 = default (24h).
+	IntervalHours int `json:"intervalHours,omitempty" cbor:"6,keyasint,omitempty,omitzero"`
 }
