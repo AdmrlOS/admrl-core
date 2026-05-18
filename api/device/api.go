@@ -34,6 +34,8 @@ type Specification struct {
 	Disks        []Disk             `json:"disks,omitempty" cbor:"10,keyasint,omitempty"`
 	PCI          []PCIDevice        `json:"pci,omitempty" cbor:"11,keyasint,omitempty"`
 	Accelerators []Accelerator      `json:"accelerators,omitempty" cbor:"12,keyasint,omitempty"`
+	Displays     []Display          `json:"displays,omitempty" cbor:"13,keyasint,omitempty"`
+	Versions     *SystemVersions    `json:"versions,omitempty" cbor:"14,keyasint,omitempty"`
 }
 
 // Product represents the overall system product information.
@@ -109,6 +111,8 @@ type Memory struct {
 	Model        string `json:"model,omitempty" cbor:"1,keyasint,omitempty"`
 	SerialNumber string `json:"serialNumber,omitempty" cbor:"2,keyasint,omitempty"`
 	Size         uint64 `json:"sizeBytes" cbor:"3,keyasint,omitzero"`
+	Type         string `json:"type,omitempty" cbor:"4,keyasint,omitempty"`
+	SpeedMTs     uint32 `json:"speedMTs,omitempty" cbor:"5,keyasint,omitempty"`
 }
 
 // Disk represents a storage device.
@@ -153,6 +157,20 @@ type Accelerator struct {
 	Model     string     `json:"model,omitempty" cbor:"1,keyasint,omitempty"`
 	Vendor    string     `json:"vendor,omitempty" cbor:"2,keyasint,omitempty"`
 	PCIDevice *PCIDevice `json:"pci,omitempty" cbor:"3,keyasint,omitempty"`
+}
+
+// Display represents an attached screen/monitor.
+type Display struct {
+	Name        string `json:"name,omitempty" cbor:"1,keyasint,omitempty"`
+	Resolution  string `json:"resolution,omitempty" cbor:"2,keyasint,omitempty"`
+	RefreshRate string `json:"refreshRate,omitempty" cbor:"3,keyasint,omitempty"`
+}
+
+// SystemVersions holds the active software component versions running on the device.
+type SystemVersions struct {
+	InitVersion    string `json:"initVersion,omitempty" cbor:"1,keyasint,omitempty"`
+	RootfsVersion  string `json:"rootfsVersion,omitempty" cbor:"2,keyasint,omitempty"`
+	ModulesVersion string `json:"modulesVersion,omitempty" cbor:"3,keyasint,omitempty"`
 }
 
 // ScreenshotRequest represents a request to capture a screenshot.
