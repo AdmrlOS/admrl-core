@@ -157,4 +157,5 @@ type ScannedNetwork struct {
 	SSID     string `json:"ssid" cbor:"1,keyasint,omitempty,omitzero"`
 	Strength int    `json:"strength" cbor:"2,keyasint,omitempty,omitzero"`
 	Security string `json:"security" cbor:"3,keyasint,omitempty,omitzero"`
+	BSSID    string `json:"bssid,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
 }
