@@ -20,6 +20,9 @@ type ContainerMessage struct {
 
 	// Backend -> Edge to request the current configuration object
 	Request string `json:"request,omitempty" cbor:"5,keyasint,omitempty,omitzero"`
+
+	// Edge -> Backend to report the entire status & configuration of the workload
+	Report *WorkloadReport `json:"report,omitempty" cbor:"6,keyasint,omitempty,omitzero"`
 }
 
 // ContainerCommand represents an action to be taken on a container.
@@ -39,6 +42,15 @@ type CommandResult struct {
 	Action  string `json:"action" cbor:"1,keyasint,omitempty,omitzero"`
 	Success bool   `json:"success" cbor:"2,keyasint,omitempty,omitzero"`
 	Error   string `json:"error,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
+}
+
+// WorkloadReport combines the current runtime status, the design-time configuration of the workload,
+// and identity information associated with the device.
+type WorkloadReport struct {
+	Status        *ContainerStatus `json:"status" cbor:"1,keyasint,omitempty,omitzero"`
+	Configuration *Configuration   `json:"configuration" cbor:"2,keyasint,omitempty,omitzero"`
+	DeviceID      string           `json:"deviceId,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
+	Timestamp     time.Time        `json:"timestamp,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
 }
 
 // Configuration represents the complete configuration for a container
