@@ -17,6 +17,7 @@ const (
 	OperationReset OperationType = "reset"
 	// OperationUnpair is a destructive operation that removes pairing with the control plane.
 	OperationUnpair OperationType = "unpair"
+	OperationNone   OperationType = "none"
 )
 
 // Specification holds the detailed hardware specification of a device.
@@ -171,6 +172,40 @@ type SystemVersions struct {
 	InitVersion    string `json:"initVersion,omitempty" cbor:"1,keyasint,omitempty"`
 	RootfsVersion  string `json:"rootfsVersion,omitempty" cbor:"2,keyasint,omitempty"`
 	ModulesVersion string `json:"modulesVersion,omitempty" cbor:"3,keyasint,omitempty"`
+}
+
+// IdentityMessage is a versatile message for negotiating device identity and control commands.
+type IdentityMessage struct {
+	// A control command to be executed on the device (replaces the redundant IdentityCommand)
+	Control *Control `json:"control,omitempty" cbor:"1,keyasint,omitempty,omitzero"`
+
+	// The device's identity constructs.
+	Identity *Identification `json:"ident,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
+
+	// The maintenance window allowed for performing updates.
+	UpdateWindow *UpdateWindow `json:"updateWindow,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
+}
+
+// IdentityRequest represents a device querying the server for its configuration.
+// It is an empty struct because the request origin/identity is inferred from the
+// underlying transport layer (e.g., NATS subjects or auth tokens), and the server
+// returns the complete set of configuration data by default.
+type IdentityRequest struct{}
+
+// Identification contains the core organization and identification markers for a device.
+type Identification struct {
+	DeviceId string `json:"deviceId,omitempty" cbor:"1,keyasint,omitempty,omitzero"`
+	OrgId    string `json:"orgId,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
+	FleetId  string `json:"fleetId,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
+}
+
+// UpdateWindow defines the scheduled times during which the device is authorized to install and apply updates.
+type UpdateWindow struct {
+	Enabled   bool     `json:"enabled" cbor:"1,keyasint,omitempty,omitzero"`
+	StartTime string   `json:"startTime,omitempty" cbor:"2,keyasint,omitempty,omitzero"` // E.g., "01:00" (HH:MM)
+	EndTime   string   `json:"endTime,omitempty" cbor:"3,keyasint,omitempty,omitzero"`   // E.g., "04:00" (HH:MM)
+	Timezone  string   `json:"timezone,omitempty" cbor:"4,keyasint,omitempty,omitzero"`  // E.g., "UTC", "America/New_York"
+	Days      []string `json:"days,omitempty" cbor:"5,keyasint,omitempty,omitzero"`      // E.g., ["Monday", "Wednesday"]
 }
 
 // ScreenshotRequest represents a request to capture a screenshot.
