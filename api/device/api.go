@@ -184,6 +184,15 @@ type IdentityMessage struct {
 
 	// The maintenance window allowed for performing updates.
 	UpdateWindow *UpdateWindow `json:"updateWindow,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
+
+	// Dynamic feature flags enabled for this device.
+	Features *FeatureFlags `json:"features,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
+}
+
+// FeatureFlags defines dynamic toggles for system features available on the device.
+type FeatureFlags struct {
+	AirDetect     bool `json:"airdetect" cbor:"1,keyasint,omitempty,omitzero"`
+	RemoteSupport bool `json:"remotesupport" cbor:"2,keyasint,omitempty,omitzero"`
 }
 
 // IdentityRequest represents a device querying the server for its configuration.

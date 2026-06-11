@@ -20,12 +20,13 @@ type DeviceMetrics struct {
 
 // BluetoothMetrics represents BLE presence and telemetry data
 type BluetoothMetrics struct {
-	PeakRSSI       float64 `json:"peakRssi" cbor:"1,keyasint,omitzero"`
-	RoomBoundary   float64 `json:"roomBoundary" cbor:"2,keyasint,omitzero"`
-	CloseCount     int     `json:"closeCount" cbor:"3,keyasint,omitzero"`
-	FarCount       int     `json:"farCount" cbor:"4,keyasint,omitzero"`
-	AppleEcosystem int     `json:"appleEcosystem" cbor:"5,keyasint,omitzero"`
-	GenericCount   int     `json:"genericCount" cbor:"6,keyasint,omitzero"`
+	PeakRSSI           float64 `json:"peakRssi" cbor:"1,keyasint,omitzero"`
+	RoomBoundary       float64 `json:"roomBoundary" cbor:"2,keyasint,omitzero"`
+	CloseCount         int     `json:"closeCount" cbor:"3,keyasint,omitzero"`
+	FarCount           int     `json:"farCount" cbor:"4,keyasint,omitzero"`
+	AppleEcosystem     int     `json:"appleEcosystem" cbor:"5,keyasint,omitzero"`
+	GenericCount       int     `json:"genericCount" cbor:"6,keyasint,omitzero"`
+	EstimatedHumanLoad int     `json:"estimatedHumanLoad,omitempty" cbor:"7,keyasint,omitempty"`
 }
 
 // CPUMetrics represents CPU usage statistics
