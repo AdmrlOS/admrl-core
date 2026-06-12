@@ -17,4 +17,5 @@ type VisitorSession struct {
 	// DwellTimeSeconds is an optional telemetry property calculated and populated
 	// explicitly on departure transition events for easy analytics indexing.
 	DwellTimeSeconds *float64 `json:"dwell_time_seconds,omitempty" cbor:"9,keyasint,omitempty,omitzero"`
+	Delete           bool     `json:"delete,omitempty" cbor:"10,keyasint,omitempty,omitzero"`
 }
