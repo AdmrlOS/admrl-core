@@ -2,8 +2,16 @@ package device
 
 // Control represents device-level control operations
 type Control struct {
-	Operation OperationType  `json:"operation" cbor:"1,keyasint"`
-	Options   map[string]any `json:"options,omitempty" cbor:"2,keyasint,omitempty"`
+	Operation   OperationType  `json:"operation" cbor:"1,keyasint"`
+	Options     map[string]any `json:"options,omitempty" cbor:"2,keyasint,omitempty"`
+	WipeOptions *WipeOptions   `json:"wipeOptions,omitempty" cbor:"3,keyasint,omitempty"`
+}
+
+// WipeOptions provides granular control over what payload data is destroyed during an OperationWipe.
+type WipeOptions struct {
+	Images  bool `json:"images,omitempty" cbor:"1,keyasint,omitempty"`
+	Volumes bool `json:"volumes,omitempty" cbor:"2,keyasint,omitempty"`
+	Secure  bool `json:"secure,omitempty" cbor:"3,keyasint,omitempty"`
 }
 
 // OperationType defines the type of device operation
@@ -17,7 +25,9 @@ const (
 	OperationReset OperationType = "reset"
 	// OperationUnpair is a destructive operation that removes pairing with the control plane.
 	OperationUnpair OperationType = "unpair"
-	OperationNone   OperationType = "none"
+	// OperationWipe clears dynamic payload data (images/volumes) without unpairing or resetting the OS.
+	OperationWipe OperationType = "wipe"
+	OperationNone OperationType = "none"
 )
 
 // Specification holds the detailed hardware specification of a device.
