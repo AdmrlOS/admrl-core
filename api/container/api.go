@@ -25,6 +25,44 @@ type ContainerMessage struct {
 	Report *WorkloadReport `json:"report,omitempty" cbor:"6,keyasint,omitempty,omitzero"`
 }
 
+// VolumeMessage is the top-level message envelope for the BTRFS volume control protocol.
+type VolumeMessage struct {
+	// A command to execute a BTRFS subvolume operation.
+	Command *VolumeCommand `json:"command,omitempty" cbor:"1,keyasint,omitempty,omitzero"`
+
+	// The result of the volume command execution.
+	Result *VolumeResult `json:"result,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
+}
+
+// VolumeCommand represents an action to be taken on system BTRFS subvolumes.
+type VolumeCommand struct {
+	Action       string `json:"action" cbor:"1,keyasint,omitempty,omitzero"` // e.g., "CREATE", "DELETE", "LIST"
+	Name         string `json:"name,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
+	Path         string `json:"path,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
+	SecureDelete bool   `json:"secureDelete,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
+	QuotaBytes   int64  `json:"quotaBytes,omitempty" cbor:"5,keyasint,omitempty,omitzero"`
+}
+
+// VolumeResult is the acknowledgment of a volume command execution.
+type VolumeResult struct {
+	Action  string       `json:"action" cbor:"1,keyasint,omitempty,omitzero"`
+	Success bool         `json:"success" cbor:"2,keyasint,omitempty,omitzero"`
+	Error   string       `json:"error,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
+	Volumes []VolumeInfo `json:"volumes,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
+}
+
+// VolumeInfo represents BTRFS subvolume metadata on disk.
+type VolumeInfo struct {
+	ID         uint64    `json:"id" cbor:"1,keyasint,omitempty,omitzero"`
+	Name       string    `json:"name" cbor:"2,keyasint,omitempty,omitzero"`
+	Path       string    `json:"path" cbor:"3,keyasint,omitempty,omitzero"`
+	ParentID   uint64    `json:"parentId,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
+	ReadOnly   bool      `json:"readOnly,omitempty" cbor:"5,keyasint,omitempty,omitzero"`
+	QuotaBytes int64     `json:"quotaBytes,omitempty" cbor:"6,keyasint,omitempty,omitzero"`
+	UsageBytes int64     `json:"usageBytes,omitempty" cbor:"7,keyasint,omitempty,omitzero"`
+	CreatedAt  time.Time `json:"createdAt,omitempty" cbor:"8,keyasint,omitempty,omitzero"`
+}
+
 // ContainerCommand represents an action to be taken on a container.
 type ContainerCommand struct {
 	Action string `json:"action" cbor:"1,keyasint,omitempty,omitzero"` // e.g., "START", "STOP", "RESTART", "GET_STATUS", "DELETE"

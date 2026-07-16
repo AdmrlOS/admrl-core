@@ -16,6 +16,15 @@ type DeviceMetrics struct {
 	System    *SystemMetrics    `json:"system,omitempty" cbor:"8,keyasint,omitempty"`
 	Processes *ProcessMetrics   `json:"processes,omitempty" cbor:"9,keyasint,omitempty"`
 	Bluetooth *BluetoothMetrics `json:"bluetooth,omitempty" cbor:"10,keyasint,omitempty"`
+	Battery   *BatteryMetrics   `json:"battery,omitempty" cbor:"11,keyasint,omitempty"`
+}
+
+// BatteryMetrics represents device battery status telemetry
+type BatteryMetrics struct {
+	Capacity int     `json:"capacity" cbor:"1,keyasint,omitzero"`
+	Status   int     `json:"status" cbor:"2,keyasint,omitzero"` // -1: Discharging, 0: Idle/Full, 1: Charging
+	Voltage  float64 `json:"voltage" cbor:"3,keyasint,omitzero"`
+	Current  float64 `json:"current" cbor:"4,keyasint,omitzero"`
 }
 
 // BluetoothMetrics represents BLE presence and telemetry data
