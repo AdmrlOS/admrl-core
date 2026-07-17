@@ -66,20 +66,33 @@ type MemoryMetrics struct {
 
 // DiskMetrics represents disk usage statistics for a mount point
 type DiskMetrics struct {
-	Device       string  `json:"device" cbor:"1,keyasint,omitempty"`
-	MountPoint   string  `json:"mountPoint" cbor:"2,keyasint,omitempty"`
-	FSType       string  `json:"fsType" cbor:"3,keyasint,omitempty"`
-	TotalBytes   uint64  `json:"totalBytes" cbor:"4,keyasint,omitzero"`
-	UsedBytes    uint64  `json:"usedBytes" cbor:"5,keyasint,omitzero"`
-	FreeBytes    uint64  `json:"freeBytes" cbor:"6,keyasint,omitzero"`
-	UsagePercent float64 `json:"usagePercent" cbor:"7,keyasint,omitzero"`
-	InodesTotal  uint64  `json:"inodesTotal" cbor:"8,keyasint,omitzero"`
-	InodesUsed   uint64  `json:"inodesUsed" cbor:"9,keyasint,omitzero"`
-	InodesFree   uint64  `json:"inodesFree" cbor:"10,keyasint,omitzero"`
-	ReadBytes    uint64  `json:"readBytes" cbor:"11,keyasint,omitzero"`
-	WriteBytes   uint64  `json:"writeBytes" cbor:"12,keyasint,omitzero"`
-	ReadOps      uint64  `json:"readOps" cbor:"13,keyasint,omitzero"`
-	WriteOps     uint64  `json:"writeOps" cbor:"14,keyasint,omitzero"`
+	Device       string        `json:"device" cbor:"1,keyasint,omitempty"`
+	MountPoint   string        `json:"mountPoint" cbor:"2,keyasint,omitempty"`
+	FSType       string        `json:"fsType" cbor:"3,keyasint,omitempty"`
+	TotalBytes   uint64        `json:"totalBytes" cbor:"4,keyasint,omitzero"`
+	UsedBytes    uint64        `json:"usedBytes" cbor:"5,keyasint,omitzero"`
+	FreeBytes    uint64        `json:"freeBytes" cbor:"6,keyasint,omitzero"`
+	UsagePercent float64       `json:"usagePercent" cbor:"7,keyasint,omitzero"`
+	InodesTotal  uint64        `json:"inodesTotal" cbor:"8,keyasint,omitzero"`
+	InodesUsed   uint64        `json:"inodesUsed" cbor:"9,keyasint,omitzero"`
+	InodesFree   uint64        `json:"inodesFree" cbor:"10,keyasint,omitzero"`
+	ReadBytes    uint64        `json:"readBytes" cbor:"11,keyasint,omitzero"`
+	WriteBytes   uint64        `json:"writeBytes" cbor:"12,keyasint,omitzero"`
+	ReadOps      uint64        `json:"readOps" cbor:"13,keyasint,omitzero"`
+	WriteOps     uint64        `json:"writeOps" cbor:"14,keyasint,omitzero"`
+	SmartMetrics *SmartMetrics `json:"smart,omitempty" cbor:"15,keyasint,omitempty"`
+}
+
+// SmartMetrics represents key hardware health parameters extracted natively or via smartctl
+type SmartMetrics struct {
+	TemperatureCelsius int64 `json:"temperature" cbor:"1,keyasint,omitzero"`
+	PowerOnHours       int64 `json:"powerOnHours" cbor:"2,keyasint,omitzero"`
+	PowerCycles        int64 `json:"powerCycles" cbor:"3,keyasint,omitzero"`
+	UnsafeShutdowns    int64 `json:"unsafeShutdowns" cbor:"4,keyasint,omitzero"`
+	CriticalWarning    int64 `json:"criticalWarning" cbor:"5,keyasint,omitzero"`    // 0 = Good, >0 = Failing/Hot
+	ReallocatedSectors int64 `json:"reallocatedSectors" cbor:"6,keyasint,omitzero"` // Failing sectors (or NVMe Media Errors)
+	PercentageUsed     int64 `json:"percentageUsed" cbor:"7,keyasint,omitzero"`     // SSD Wearout % (0-100)
+	Passed             bool  `json:"passed" cbor:"8,keyasint,omitzero"`             // Overall health self-assessment
 }
 
 // NetworkMetrics represents network usage statistics
