@@ -128,7 +128,7 @@ type AWSAuthConfig struct {
 }
 
 type Port struct {
-	Port     string `json:"port" cbor:"1,keyasint,omitempty,omitzero"`
+	Port     int16  `json:"port" cbor:"1,keyasint,omitempty,omitzero"`
 	Protocol string `json:"protocol" cbor:"2,keyasint,omitempty,omitzero"`
 }
 

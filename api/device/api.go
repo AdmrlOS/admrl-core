@@ -182,6 +182,7 @@ type SystemVersions struct {
 	InitVersion    string `json:"initVersion,omitempty" cbor:"1,keyasint,omitempty"`
 	RootfsVersion  string `json:"rootfsVersion,omitempty" cbor:"2,keyasint,omitempty"`
 	ModulesVersion string `json:"modulesVersion,omitempty" cbor:"3,keyasint,omitempty"`
+	KernelVersion  string `json:"kernelVersion,omitempty" cbor:"4,keyasint,omitempty"`
 }
 
 // IdentityMessage is a versatile message for negotiating device identity and control commands.
