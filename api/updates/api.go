@@ -52,11 +52,25 @@ type UpdateManifest struct {
 	TargetBoard string            `json:"target_board" cbor:"4,keyasint"`
 }
 
+type UpdateFile struct {
+	Path   string        `json:"path" cbor:"1,keyasint"`
+	URL    string        `json:"url" cbor:"2,keyasint"`
+	SHA256 string        `json:"sha256" cbor:"3,keyasint"`
+	Verity *VerityTarget `json:"verity,omitempty" cbor:"4,keyasint,omitempty"`
+}
+
+type VerityTarget struct {
+	ImageBase string `json:"image_base" cbor:"1,keyasint"`
+	RootHash  string `json:"root_hash" cbor:"2,keyasint"`
+	DataSize  int64  `json:"data_size" cbor:"3,keyasint"`
+}
+
 type UpdateOperation struct {
 	Component string            `json:"component" cbor:"1,keyasint"`
 	Version   string            `json:"version" cbor:"2,keyasint"`
-	URL       string            `json:"url" cbor:"3,keyasint"`
-	SHA256    string            `json:"sha256" cbor:"4,keyasint"`
+	URL       string            `json:"url,omitempty" cbor:"3,keyasint,omitempty"`
+	SHA256    string            `json:"sha256,omitempty" cbor:"4,keyasint,omitempty"`
 	Force     bool              `json:"force,omitempty" cbor:"5,keyasint,omitempty"`
 	Requires  map[string]string `json:"requires,omitempty" cbor:"6,keyasint,omitempty"`
+	Files     []UpdateFile      `json:"files,omitempty" cbor:"7,keyasint,omitempty"`
 }

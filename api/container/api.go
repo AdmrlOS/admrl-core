@@ -73,6 +73,23 @@ type ContainerStatus struct {
 	State     string    `json:"state" cbor:"1,keyasint,omitempty,omitzero"` // e.g., "RUNNING", "STOPPED", "ERROR", "CRASHING", "STAGING", "STAGED"
 	StartedAt time.Time `json:"startedAt" cbor:"2,keyasint,omitempty,omitzero"`
 	Error     string    `json:"error" cbor:"3,keyasint,omitempty,omitzero"`
+	// Applied configuration identity currently on the device. Optional so older
+	// edges that omit these keys remain decode-compatible. Backend looks up the
+	// full configuration from configurationName + image + version. Workload
+	// Name is not sent — it is almost always "default".
+	ConfigurationName string `json:"configurationName,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
+	Image             string `json:"image,omitempty" cbor:"5,keyasint,omitempty,omitzero"`
+	Version           int    `json:"version,omitempty" cbor:"6,keyasint,omitempty,omitzero"`
+
+	// In-flight transition / update progress (omitted during steady state)
+	Transition *ContainerTransition `json:"transition,omitempty" cbor:"7,keyasint,omitempty,omitzero"`
+}
+
+// ContainerTransition represents in-flight workload update progress (e.g. layer download, extraction).
+type ContainerTransition struct {
+	State         string `json:"state,omitempty"         cbor:"1,keyasint,omitempty,omitzero"` // e.g. "resolving", "downloading", "extracting", "preparing", "staged", "starting"
+	Message       string `json:"message,omitempty"       cbor:"2,keyasint,omitempty,omitzero"` // e.g. "Downloading layer 2/5"
+	TargetVersion int    `json:"targetVersion,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
 }
 
 // CommandResult is a simple acknowledgement of a command.
@@ -93,20 +110,21 @@ type WorkloadReport struct {
 
 // Configuration represents the complete configuration for a container
 type Configuration struct {
-	Name         string            `json:"name,omitempty" cbor:"1,keyasint,omitempty,omitzero"`
-	Command      []string          `json:"command,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
-	DesiredState string            `json:"desiredState,omitempty" cbor:"3,keyasint,omitempty,omitzero"` // Valid values: "RUNNING" (default), "STOPPED"
-	Environment  map[string]string `json:"env,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
-	Image        string            `json:"image,omitempty" cbor:"6,keyasint,omitempty,omitzero"`
-	Mounts       []Mount           `json:"mounts,omitempty" cbor:"7,keyasint,omitempty,omitzero"`
-	Options      *Options          `json:"options,omitempty" cbor:"8,keyasint,omitempty,omitzero"`
-	Ports        []Port            `json:"ports,omitempty" cbor:"9,keyasint,omitempty,omitzero"`
-	UpdatedAt    time.Time         `json:"updatedAt,omitempty" cbor:"10,keyasint,omitempty,omitzero"`
-	Version      int               `json:"version,omitempty" cbor:"11,keyasint,omitempty,omitzero"`
-	Volumes      map[string]Volume `json:"volumes,omitempty" cbor:"12,keyasint,omitempty,omitzero"`
-	Auth         *AuthConfig       `json:"auth,omitempty" cbor:"13,keyasint,omitempty,omitzero"`
-	NFSMounts    []NFSMount        `json:"nfsMounts,omitempty" cbor:"14,keyasint,omitempty,omitzero"`
-	StageOnly    bool              `json:"stageOnly,omitempty" cbor:"15,keyasint,omitempty,omitzero"` // If true, pre-pull image and prepare resources, but do not activate/apply until stageOnly is false or maintenance window opens
+	Name              string            `json:"name,omitempty" cbor:"1,keyasint,omitempty,omitzero"`
+	Command           []string          `json:"command,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
+	DesiredState      string            `json:"desiredState,omitempty" cbor:"3,keyasint,omitempty,omitzero"` // Valid values: "RUNNING" (default), "STOPPED"
+	Environment       map[string]string `json:"env,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
+	Image             string            `json:"image,omitempty" cbor:"6,keyasint,omitempty,omitzero"`
+	Mounts            []Mount           `json:"mounts,omitempty" cbor:"7,keyasint,omitempty,omitzero"`
+	Options           *Options          `json:"options,omitempty" cbor:"8,keyasint,omitempty,omitzero"`
+	Ports             []Port            `json:"ports,omitempty" cbor:"9,keyasint,omitempty,omitzero"`
+	UpdatedAt         time.Time         `json:"updatedAt,omitempty" cbor:"10,keyasint,omitempty,omitzero"`
+	Version           int               `json:"version,omitempty" cbor:"11,keyasint,omitempty,omitzero"`
+	Volumes           map[string]Volume `json:"volumes,omitempty" cbor:"12,keyasint,omitempty,omitzero"`
+	Auth              *AuthConfig       `json:"auth,omitempty" cbor:"13,keyasint,omitempty,omitzero"`
+	NFSMounts         []NFSMount        `json:"nfsMounts,omitempty" cbor:"14,keyasint,omitempty,omitzero"`
+	StageOnly         bool              `json:"stageOnly,omitempty" cbor:"15,keyasint,omitempty,omitzero"` // If true, pre-pull image and prepare resources, but do not activate/apply until stageOnly is false or maintenance window opens
+	ConfigurationName string            `json:"configurationName,omitempty" cbor:"16,keyasint,omitempty,omitzero"`
 }
 
 // AuthConfig contains authorization information for connecting to a Registry

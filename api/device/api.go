@@ -47,6 +47,16 @@ type Specification struct {
 	Accelerators []Accelerator      `json:"accelerators,omitempty" cbor:"12,keyasint,omitempty"`
 	Displays     []Display          `json:"displays,omitempty" cbor:"13,keyasint,omitempty"`
 	Versions     *SystemVersions    `json:"versions,omitempty" cbor:"14,keyasint,omitempty"`
+	SecureBoot   *SecureBootState   `json:"secureBoot,omitempty" cbor:"15,keyasint,omitempty"`
+	BootSlot     string             `json:"bootSlot,omitempty" cbor:"16,keyasint,omitempty"`
+}
+
+// SecureBootState captures the complete trusted firmware boot posture.
+type SecureBootState struct {
+	Enabled   bool     `json:"enabled" cbor:"1,keyasint"`
+	SetupMode bool     `json:"setupMode" cbor:"2,keyasint"`
+	Mode      string   `json:"mode,omitempty" cbor:"3,keyasint,omitempty"`     // "setup" | "user" | "custom" | "disabled"
+	Enrolled  []string `json:"enrolled,omitempty" cbor:"4,keyasint,omitempty"` // ["PK", "KEK", "db", "dbx"]
 }
 
 // Product represents the overall system product information.
