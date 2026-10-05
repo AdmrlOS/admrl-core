@@ -49,6 +49,9 @@ type Specification struct {
 	Versions     *SystemVersions    `json:"versions,omitempty" cbor:"14,keyasint,omitempty"`
 	SecureBoot   *SecureBootState   `json:"secureBoot,omitempty" cbor:"15,keyasint,omitempty"`
 	BootSlot     string             `json:"bootSlot,omitempty" cbor:"16,keyasint,omitempty"`
+	// Security is the TPM and disk encryption posture. Nil on agents that
+	// predate it: treat as "not reported", never as "absent".
+	Security *SecurityPosture `json:"security,omitempty" cbor:"17,keyasint,omitempty"`
 }
 
 // SecureBootState captures the complete trusted firmware boot posture.
@@ -57,6 +60,12 @@ type SecureBootState struct {
 	SetupMode bool     `json:"setupMode" cbor:"2,keyasint"`
 	Mode      string   `json:"mode,omitempty" cbor:"3,keyasint,omitempty"`     // "setup" | "user" | "custom" | "disabled"
 	Enrolled  []string `json:"enrolled,omitempty" cbor:"4,keyasint,omitempty"` // ["PK", "KEK", "db", "dbx"]
+	// Supported is false when the platform has no verifiable secure boot
+	// mechanism the agent can read (e.g. U-Boot boards without FIT signing).
+	// Agents that predate the field send false; read it together with Mechanism.
+	Supported bool `json:"supported,omitempty" cbor:"5,keyasint,omitempty"`
+	// Mechanism names what Enabled was read from. See SecureBootMechanism*.
+	Mechanism string `json:"mechanism,omitempty" cbor:"6,keyasint,omitempty"`
 }
 
 // Product represents the overall system product information.
@@ -214,6 +223,9 @@ type IdentityMessage struct {
 type FeatureFlags struct {
 	AirDetect     bool `json:"airdetect" cbor:"1,keyasint,omitempty,omitzero"`
 	RemoteSupport bool `json:"remotesupport" cbor:"2,keyasint,omitempty,omitzero"`
+	// ScreenshotsDisabled turns on-demand screenshots off for the device. It
+	// is a negative flag so that an absent key (a legacy backend) keeps them on.
+	ScreenshotsDisabled bool `json:"screenshotsDisabled,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
 }
 
 // IdentityRequest represents a device querying the server for its configuration.
@@ -227,6 +239,10 @@ type Identification struct {
 	DeviceId string `json:"deviceId,omitempty" cbor:"1,keyasint,omitempty,omitzero"`
 	OrgId    string `json:"orgId,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
 	FleetId  string `json:"fleetId,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
+	// Display names as set in the dashboard, for the device's local console.
+	// Optional: older backends omit them and devices fall back to the hostname.
+	DeviceName string `json:"deviceName,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
+	FleetName  string `json:"fleetName,omitempty" cbor:"5,keyasint,omitempty,omitzero"`
 }
 
 // UpdateWindow defines the scheduled times during which the device is authorized to install and apply updates.
@@ -241,7 +257,42 @@ type UpdateWindow struct {
 // ScreenshotRequest represents a request to capture a screenshot.
 type ScreenshotRequest struct {
 	Options map[string]any `json:"options,omitempty" cbor:"1,keyasint,omitempty"`
+
+	// Typed options (keys 2+). All optional; a legacy backend sends only
+	// Options and a legacy device ignores everything here.
+	Format   string `json:"format,omitempty" cbor:"2,keyasint,omitempty"`   // "jpeg" (default) or "png"
+	MaxWidth int    `json:"maxWidth,omitempty" cbor:"3,keyasint,omitempty"` // downscale to at most this width; 0 = native
+	Quality  int    `json:"quality,omitempty" cbor:"4,keyasint,omitempty"`  // JPEG quality 1-100; 0 = device default
+	Source   string `json:"source,omitempty" cbor:"5,keyasint,omitempty"`   // ScreenshotSource*; empty = auto
+	MaxAgeMs int    `json:"maxAgeMs,omitempty" cbor:"6,keyasint,omitempty"` // accept a cached frame this old; 0 = device default
 }
+
+// Screenshot sources.
+const (
+	ScreenshotSourceAuto    = "auto"    // real display if one is attached, else virtual
+	ScreenshotSourceDisplay = "display" // captured from an attached display
+	ScreenshotSourceVirtual = "virtual" // rendered from the console's state; no display needed
+)
+
+// Screenshot outcomes (ScreenshotResponse.Status). A response always carries
+// one; an empty Status means a legacy device, where a 1x1 image meant "no
+// display".
+const (
+	ScreenshotStatusOK            = "ok"
+	ScreenshotStatusDisabled      = "disabled"       // switched off for this device
+	ScreenshotStatusNoDisplay     = "no_display"     // nothing attached and no virtual renderer
+	ScreenshotStatusCaptureFailed = "capture_failed" // a display exists but the capture failed
+	ScreenshotStatusBusy          = "busy"           // a capture is already in flight; retry shortly
+	ScreenshotStatusTooLarge      = "too_large"      // could not fit the transport limit
+	ScreenshotStatusBadRequest    = "bad_request"
+)
+
+// ScreenshotHeaderStatus and ScreenshotHeaderSource mirror Status and Source
+// as NATS reply headers, so a caller can branch without decoding the body.
+const (
+	ScreenshotHeaderStatus = "Admrl-Screenshot-Status"
+	ScreenshotHeaderSource = "Admrl-Screenshot-Source"
+)
 
 // ScreenshotResponse contains the captured screenshot data.
 type ScreenshotResponse struct {
@@ -249,4 +300,27 @@ type ScreenshotResponse struct {
 	Format    string `json:"format" cbor:"2,keyasint,omitempty"`
 	Width     int    `json:"width" cbor:"3,keyasint,omitzero"`
 	Height    int    `json:"height" cbor:"4,keyasint,omitzero"`
+
+	// Keys 5+ are absent from legacy devices.
+	Version      int    `json:"version,omitempty" cbor:"5,keyasint,omitempty"`      // 2 from the typed protocol
+	Status       string `json:"status,omitempty" cbor:"6,keyasint,omitempty"`       // ScreenshotStatus*
+	Source       string `json:"source,omitempty" cbor:"7,keyasint,omitempty"`       // ScreenshotSourceDisplay or Virtual
+	Error        string `json:"error,omitempty" cbor:"8,keyasint,omitempty"`        // human-readable cause when Status != ok
+	CapturedAtMs int64  `json:"capturedAtMs,omitempty" cbor:"9,keyasint,omitempty"` // device clock, unix ms
+	Screen       string `json:"screen,omitempty" cbor:"10,keyasint,omitempty"`      // the console screen shown (virtual only)
+}
+
+// ScreenshotResponseVersion is the typed protocol version a device reports.
+const ScreenshotResponseVersion = 2
+
+// RecoveryKeyMessage carries a staged disk encryption recovery key to the backend.
+type RecoveryKeyMessage struct {
+	RecoveryKey string `json:"recovery_key" cbor:"1,keyasint"`
+}
+
+// DeviceWipedMessage is emitted by a device to inform the backend of a local wipe/reset event.
+type DeviceWipedMessage struct {
+	DeviceID  string `json:"device_id" cbor:"1,keyasint"`
+	Reason    string `json:"reason" cbor:"2,keyasint"` // "bluetooth", "gpio", "console", "factory_reset"
+	Timestamp int64  `json:"timestamp,omitempty" cbor:"3,keyasint,omitempty"`
 }

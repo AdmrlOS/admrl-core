@@ -1,0 +1,373 @@
+// Package state is the wire contract for the device's observed-state
+// document: everything the device knows about itself that an operator or
+// support engineer needs in order to answer "what is this device doing and
+// why" without a shell.
+//
+// Subjects:
+//
+//	backend.<deviceID>.state      device -> backend, core publish of DeviceState.
+//	                              Debounced on the device, forced on (re)connect
+//	                              and on every Condition change.
+//	cmd.<deviceID>.state.get      backend -> device request (Request) / reply
+//	                              (DeviceState). Served from the device's cached
+//	                              snapshot; it never waits on the container
+//	                              runtime.
+//	edge.<deviceID>.heartbeat     device -> backend, JSON Heartbeat (legacy JSON
+//	                              shape kept; new keys are additive).
+//
+// Every struct is CBOR keyasint with new keys only. A legacy device reports
+// none of this; the backend synthesises a partial DeviceState from
+// workload.report, heartbeat and spec so the document exists for the whole
+// fleet. Nil sections mean "not reported", never "empty".
+//
+// Customer exposure: Transport.Endpoint, Time.NTPServers, Network wifi SSIDs
+// and anything marked "support scope" in a comment are redacted by the
+// backend before reaching a non-admin principal. The device does not decide.
+package state
+
+import (
+	"time"
+
+	"github.com/qdynamicsco/admrl-core/api/container"
+	"github.com/qdynamicsco/admrl-core/api/device"
+	"github.com/qdynamicsco/admrl-core/api/network"
+)
+
+// SchemaVersion is bumped when the meaning of an existing field changes.
+// Adding fields never bumps it.
+const SchemaVersion = 1
+
+// Request narrows a cmd.<id>.state.get query. An empty body returns the
+// whole document.
+type Request struct {
+	// Sections limits the reply to the named top-level sections
+	// ("workload", "network", "system", "boot", "transport", "time",
+	// "storage", "conditions", "bootReasons"). Empty = all.
+	Sections []string `json:"sections,omitempty" cbor:"1,keyasint,omitempty"`
+}
+
+// DeviceState is the observed-state document.
+type DeviceState struct {
+	SchemaVersion int    `json:"schemaVersion" cbor:"1,keyasint,omitempty"`
+	DeviceID      string `json:"deviceId" cbor:"2,keyasint,omitempty"`
+
+	// ObservedGeneration is the backend document generation the device last
+	// accepted via the desired protocol. 0 for legacy devices.
+	ObservedGeneration int64 `json:"observedGeneration" cbor:"3,keyasint,omitempty"`
+	// RenderedRevision is the revision hash of the DesiredBundle the device
+	// last applied. Empty for legacy devices.
+	RenderedRevision string `json:"renderedRevision,omitempty" cbor:"4,keyasint,omitempty"`
+
+	// CollectedAt is the device clock when the snapshot was assembled.
+	CollectedAt time.Time `json:"collectedAt" cbor:"5,keyasint,omitempty"`
+	// BootID is /proc/sys/kernel/random/boot_id; it changes on every boot
+	// (including kexec) and lets the backend count reboots exactly.
+	BootID string `json:"bootId,omitempty" cbor:"6,keyasint,omitempty"`
+
+	Workload  *container.ContainerStatus `json:"workload,omitempty" cbor:"7,keyasint,omitempty"`
+	Network   *network.NetworkStatus     `json:"network,omitempty" cbor:"8,keyasint,omitempty"`
+	System    *System                    `json:"system,omitempty" cbor:"9,keyasint,omitempty"`
+	Boot      *Boot                      `json:"boot,omitempty" cbor:"10,keyasint,omitempty"`
+	Transport *Transport                 `json:"transport,omitempty" cbor:"11,keyasint,omitempty"`
+	Time      *Time                      `json:"time,omitempty" cbor:"12,keyasint,omitempty"`
+	// Storage lists the filesystems the agent depends on (/, /admrl, /app and
+	// the userdata volume). Always a list in JSON.
+	Storage []Filesystem `json:"storage" cbor:"13,keyasint,omitempty"`
+	// Conditions are the device's own verdicts. The backend adds Online.
+	Conditions []Condition `json:"conditions" cbor:"14,keyasint,omitempty"`
+	// BootReasons are the most recent entries of the persistent boot-reason
+	// journal (newest first, at most 10). The full journal also ships as
+	// events on boot.
+	BootReasons []BootReason `json:"bootReasons" cbor:"15,keyasint,omitempty"`
+	// Workload runtime detail that ContainerStatus does not carry.
+	Runtime *WorkloadRuntime `json:"runtime,omitempty" cbor:"16,keyasint,omitempty"`
+	// LocalOverride is set while a device-side edit (TUI, BLE, console shell)
+	// is merged over the backend bundle. Only allow-listed paths can be
+	// overridden locally (network.*, system.diagnosticsMode, system.timezone,
+	// system.hostname); the device clears it automatically once the backend
+	// bundle renders the same effective result.
+	LocalOverride *LocalOverride `json:"localOverride,omitempty" cbor:"17,keyasint,omitempty"`
+	// Progress is the current set of long-running operations (see progress.go).
+	// Live updates ride backend.<id>.progress; this is the snapshot.
+	Progress *Progress `json:"progress,omitempty" cbor:"18,keyasint,omitempty"`
+}
+
+// System is the agent/OS view.
+type System struct {
+	Versions      device.SystemVersions `json:"versions" cbor:"1,keyasint,omitempty"`
+	UptimeSeconds int64                 `json:"uptimeSeconds" cbor:"2,keyasint,omitempty"`
+	// AgentStartedAt is when this admrl-init process started; compare with
+	// UptimeSeconds to spot an agent that restarted without a reboot.
+	AgentStartedAt time.Time `json:"agentStartedAt,omitempty" cbor:"3,keyasint,omitempty"`
+	// DiagnosticsMode is true when the workload is inhibited for servicing.
+	DiagnosticsMode bool `json:"diagnosticsMode" cbor:"4,keyasint,omitempty"`
+	// PendingAction is the deferred lifecycle action ("reboot", "poweroff",
+	// "restart_init", "") the agent intends to take.
+	PendingAction string `json:"pendingAction,omitempty" cbor:"5,keyasint,omitempty"`
+	// WatchdogLastActivityAgeMs is how long since the logger saw activity;
+	// the hardware watchdog feeder stops when this goes stale.
+	WatchdogLastActivityAgeMs int64 `json:"watchdogLastActivityAgeMs" cbor:"6,keyasint,omitempty"`
+	// Hostname as the kernel reports it.
+	Hostname string `json:"hostname,omitempty" cbor:"7,keyasint,omitempty"`
+	// AppWritable reports the refcounted /app RW lock: holders > 0 means a
+	// writer is active. LastRemountError is the most recent remount failure.
+	AppWriteHolders  int           `json:"appWriteHolders" cbor:"8,keyasint,omitempty"`
+	LastRemountError string        `json:"lastRemountError,omitempty" cbor:"9,keyasint,omitempty"`
+	MissingFirmware  []string      `json:"missingFirmware" cbor:"10,keyasint,omitempty"`
+	ThermalZones     []ThermalZone `json:"thermalZones" cbor:"11,keyasint,omitempty"`
+	PowerMode        string        `json:"powerMode,omitempty" cbor:"12,keyasint,omitempty"` // e.g. Jetson nvpmodel name
+}
+
+// ThermalZone is one /sys/class/thermal zone.
+type ThermalZone struct {
+	Name    string  `json:"name" cbor:"1,keyasint,omitempty"`
+	Celsius float64 `json:"celsius" cbor:"2,keyasint,omitempty"`
+	Level   string  `json:"level" cbor:"3,keyasint,omitempty"` // ok | warn | error
+}
+
+// Boot is the A/B slot and bootloader view.
+type Boot struct {
+	ActiveSlot    string `json:"activeSlot,omitempty" cbor:"1,keyasint,omitempty"`
+	NextSlot      string `json:"nextSlot,omitempty" cbor:"2,keyasint,omitempty"`
+	KnownGoodSlot string `json:"knownGoodSlot,omitempty" cbor:"3,keyasint,omitempty"`
+	// SlotTries is the bootloader's remaining/used try counter for the next
+	// slot, as the bootloader stores it.
+	SlotTries int `json:"slotTries" cbor:"4,keyasint,omitempty"`
+	// PendingTrial is set while an update is armed but not yet confirmed good.
+	PendingTrial *Trial `json:"pendingTrial,omitempty" cbor:"5,keyasint,omitempty"`
+	// FailedUpdates is the on-device blacklist of versions that rolled back.
+	FailedUpdates []FailedUpdate `json:"failedUpdates" cbor:"6,keyasint,omitempty"`
+	// Kexec is non-nil when this boot was a kexec hop rather than a cold boot.
+	Kexec *Kexec `json:"kexec,omitempty" cbor:"7,keyasint,omitempty"`
+	// Bootloader profile detected at runtime.
+	Bootloader *Bootloader             `json:"bootloader,omitempty" cbor:"8,keyasint,omitempty"`
+	SecureBoot *device.SecureBootState `json:"secureBoot,omitempty" cbor:"9,keyasint,omitempty"`
+	// BootedAt is the kernel boot time (CLOCK_REALTIME at boot).
+	BootedAt time.Time `json:"bootedAt,omitempty" cbor:"10,keyasint,omitempty"`
+	// LastSlotRepair reports the most recent RepairSlotFromActive outcome.
+	LastSlotRepair *SlotRepair `json:"lastSlotRepair,omitempty" cbor:"11,keyasint,omitempty"`
+	// Cmdline is the kernel command line (support scope).
+	Cmdline string `json:"cmdline,omitempty" cbor:"12,keyasint,omitempty"`
+}
+
+// Trial is an armed, unconfirmed A/B update.
+type Trial struct {
+	Component string    `json:"component" cbor:"1,keyasint,omitempty"`
+	Version   string    `json:"version" cbor:"2,keyasint,omitempty"`
+	ArmedAt   time.Time `json:"armedAt,omitempty" cbor:"3,keyasint,omitempty"`
+	Slot      string    `json:"slot,omitempty" cbor:"4,keyasint,omitempty"`
+}
+
+// FailedUpdate is one blacklist entry.
+type FailedUpdate struct {
+	Component string    `json:"component" cbor:"1,keyasint,omitempty"`
+	Version   string    `json:"version" cbor:"2,keyasint,omitempty"`
+	FailedAt  time.Time `json:"failedAt,omitempty" cbor:"3,keyasint,omitempty"`
+	Reason    string    `json:"reason,omitempty" cbor:"4,keyasint,omitempty"`
+}
+
+// Kexec describes a kexec hop.
+type Kexec struct {
+	Hop int `json:"hop" cbor:"1,keyasint,omitempty"`
+}
+
+// Bootloader is the detected boot profile.
+type Bootloader struct {
+	Kind   string `json:"kind" cbor:"1,keyasint,omitempty"` // grub | uboot | ...
+	Arch   string `json:"arch,omitempty" cbor:"2,keyasint,omitempty"`
+	Layout string `json:"layout,omitempty" cbor:"3,keyasint,omitempty"`
+}
+
+// SlotRepair is the outcome of the offline-slot self-heal.
+type SlotRepair struct {
+	At       time.Time `json:"at" cbor:"1,keyasint,omitempty"`
+	Slot     string    `json:"slot,omitempty" cbor:"2,keyasint,omitempty"`
+	Result   string    `json:"result" cbor:"3,keyasint,omitempty"` // repaired | clean | failed | skipped
+	Detail   string    `json:"detail,omitempty" cbor:"4,keyasint,omitempty"`
+	Duration int64     `json:"durationMs" cbor:"5,keyasint,omitempty"`
+}
+
+// Transport is the device-to-cloud link.
+type Transport struct {
+	// Kind is the NATS transport in use: tcp | kcp | wss.
+	Kind string `json:"kind" cbor:"1,keyasint,omitempty"`
+	// Endpoint is the host:port in use (support scope: redacted for customers).
+	Endpoint string `json:"endpoint,omitempty" cbor:"2,keyasint,omitempty"`
+	// Instability is the agent's running instability counter.
+	Instability int `json:"instability" cbor:"3,keyasint,omitempty"`
+	// Reconnects since the agent started.
+	Reconnects int `json:"reconnects" cbor:"4,keyasint,omitempty"`
+	// LatencyMs is the latest request/reply RTT to backend.api.status.
+	LatencyMs int `json:"latencyMs" cbor:"5,keyasint,omitempty"`
+	// LastBackendContact is the last successful backend round-trip.
+	LastBackendContact time.Time `json:"lastBackendContact,omitempty" cbor:"6,keyasint,omitempty"`
+	// ConnectedAt is when the current connection came up.
+	ConnectedAt time.Time `json:"connectedAt,omitempty" cbor:"7,keyasint,omitempty"`
+	// BreakGlass is true while the periodic break-glass reconnect is active.
+	BreakGlass bool `json:"breakGlass" cbor:"8,keyasint,omitempty"`
+	// JetStreamConnected reports whether telemetry publishing is live.
+	JetStreamConnected bool `json:"jetStreamConnected" cbor:"9,keyasint,omitempty"`
+	// Proxy is the HTTP(S) proxy in effect, if any (support scope).
+	Proxy string `json:"proxy,omitempty" cbor:"10,keyasint,omitempty"`
+	// Role is the NATS account role the credentials carry (legacy | strict).
+	Role string `json:"role,omitempty" cbor:"11,keyasint,omitempty"`
+}
+
+// Time is clock health.
+type Time struct {
+	SystemUTC time.Time `json:"systemUtc" cbor:"1,keyasint,omitempty"`
+	// Synced is chronyd's view of whether the clock is disciplined.
+	Synced bool `json:"synced" cbor:"2,keyasint,omitempty"`
+	// OffsetMs is chrony tracking "Last offset" in milliseconds.
+	OffsetMs float64 `json:"offsetMs" cbor:"3,keyasint,omitempty"`
+	// RTCDriftMs is hardware clock minus system clock.
+	RTCDriftMs int64 `json:"rtcDriftMs" cbor:"4,keyasint,omitempty"`
+	// RTCPresent is false when no /dev/rtc exists.
+	RTCPresent bool `json:"rtcPresent" cbor:"5,keyasint,omitempty"`
+	// Stratum and Source as chrony reports (support scope for Source).
+	Stratum int    `json:"stratum" cbor:"6,keyasint,omitempty"`
+	Source  string `json:"source,omitempty" cbor:"7,keyasint,omitempty"`
+	// AuthSkewBudgetMs is the maximum drift the NATS auth path tolerates.
+	AuthSkewBudgetMs int64 `json:"authSkewBudgetMs" cbor:"8,keyasint,omitempty"`
+}
+
+// Filesystem is one mounted filesystem.
+type Filesystem struct {
+	Mount      string `json:"mount" cbor:"1,keyasint,omitempty"`
+	Device     string `json:"device,omitempty" cbor:"2,keyasint,omitempty"`
+	FSType     string `json:"fsType,omitempty" cbor:"3,keyasint,omitempty"`
+	TotalBytes int64  `json:"totalBytes" cbor:"4,keyasint,omitempty"`
+	UsedBytes  int64  `json:"usedBytes" cbor:"5,keyasint,omitempty"`
+	ReadOnly   bool   `json:"readOnly" cbor:"6,keyasint,omitempty"`
+	// Level is the device's own verdict against its thresholds: ok | warn | error.
+	Level string `json:"level" cbor:"7,keyasint,omitempty"`
+	// Expected is the mount mode the agent wants (ro | rw); a mismatch with
+	// ReadOnly is a fault.
+	Expected string `json:"expected,omitempty" cbor:"8,keyasint,omitempty"`
+}
+
+// WorkloadRuntime is container-runtime detail beyond ContainerStatus.
+type WorkloadRuntime struct {
+	ContainerID  string `json:"containerId,omitempty" cbor:"1,keyasint,omitempty"`
+	PID          int    `json:"pid" cbor:"2,keyasint,omitempty"`
+	ExitCode     *int   `json:"exitCode,omitempty" cbor:"3,keyasint,omitempty"`
+	OOMKilled    bool   `json:"oomKilled" cbor:"4,keyasint,omitempty"`
+	OOMEvents    int64  `json:"oomEvents" cbor:"5,keyasint,omitempty"`
+	FailureCount int    `json:"failureCount" cbor:"6,keyasint,omitempty"`
+	// ImageDigest is the resolved digest of the image in use.
+	ImageDigest string `json:"imageDigest,omitempty" cbor:"7,keyasint,omitempty"`
+	// LastExitAt is when the container last exited.
+	LastExitAt time.Time `json:"lastExitAt,omitempty" cbor:"8,keyasint,omitempty"`
+	// CrunState is the raw runtime state string (created|running|stopped).
+	CrunState string `json:"crunState,omitempty" cbor:"9,keyasint,omitempty"`
+	// AssignedConfigApplied is false when the config the backend assigned is
+	// not the one running (pending, staged, rolled back).
+	AssignedConfigApplied bool `json:"assignedConfigApplied" cbor:"10,keyasint,omitempty"`
+	// CNIHealthy reports the workload bridge health check.
+	CNIHealthy *bool `json:"cniHealthy,omitempty" cbor:"11,keyasint,omitempty"`
+}
+
+// LocalOverride describes a device-side override merged over the backend
+// bundle. Content is a summary with secrets redacted (wifi PSKs appear as
+// "set"); the backend adopts it into spec by reading Network.
+type LocalOverride struct {
+	Source   string    `json:"source" cbor:"1,keyasint,omitempty"` // tui | ble | console | file
+	Revision string    `json:"revision" cbor:"2,keyasint,omitempty"`
+	EditedAt time.Time `json:"editedAt" cbor:"3,keyasint,omitempty"`
+	// Paths are JSON-pointer-style paths that the override sets, e.g.
+	// "network.wifi.ssid", "system.diagnosticsMode".
+	Paths []string `json:"paths" cbor:"4,keyasint,omitempty"`
+	// Network is the overriding network configuration with credentials
+	// redacted. Nil when no network path is overridden.
+	Network *network.NetworkConfiguration `json:"network,omitempty" cbor:"5,keyasint,omitempty"`
+	// System holds the non-network overridden values.
+	DiagnosticsMode *bool  `json:"diagnosticsMode,omitempty" cbor:"6,keyasint,omitempty"`
+	Timezone        string `json:"timezone,omitempty" cbor:"7,keyasint,omitempty"`
+	Hostname        string `json:"hostname,omitempty" cbor:"8,keyasint,omitempty"`
+	// Reason as typed by the person on site, if any.
+	Reason string `json:"reason,omitempty" cbor:"9,keyasint,omitempty"`
+}
+
+// Condition types and statuses follow Kubernetes conventions.
+const (
+	ConditionTrue    = "True"
+	ConditionFalse   = "False"
+	ConditionUnknown = "Unknown"
+
+	// Device-reported.
+	ConditionConverged     = "Converged"     // applied bundle == last accepted bundle
+	ConditionWorkloadReady = "WorkloadReady" // container RUNNING and not crashing
+	ConditionStorageOK     = "StorageOK"     // every Filesystem Level == ok and mount modes as expected
+	ConditionTimeSynced    = "TimeSynced"
+	ConditionUpdateTrial   = "UpdateTrial"  // True while a trial is pending
+	ConditionDegradedLink  = "DegradedLink" // True while on wss fallback or instability > 0
+	ConditionDiagnostics   = "DiagnosticsMode"
+	ConditionLocalOverride = "LocalOverride" // True while a LocalOverride is in effect
+
+	// Backend-added.
+	ConditionOnline = "Online"
+)
+
+// Condition is one verdict.
+type Condition struct {
+	Type           string    `json:"type" cbor:"1,keyasint,omitempty"`
+	Status         string    `json:"status" cbor:"2,keyasint,omitempty"`
+	Reason         string    `json:"reason,omitempty" cbor:"3,keyasint,omitempty"`
+	Message        string    `json:"message,omitempty" cbor:"4,keyasint,omitempty"`
+	LastTransition time.Time `json:"lastTransition,omitempty" cbor:"5,keyasint,omitempty"`
+}
+
+// BootReason kinds. The journal records why the previous boot ended.
+const (
+	BootReasonWatchdogNoBackend = "watchdog_no_backend" // 1h connectivity watchdog
+	BootReasonDeadman           = "deadman"             // 3-day backend deadman
+	BootReasonEmergency         = "emergency"           // EmergencyReboot (agent)
+	BootReasonKernelFatal       = "kernel_fatal"        // fatal pattern on /dev/kmsg
+	BootReasonRemoteReboot      = "remote_reboot"
+	BootReasonRemoteShutdown    = "remote_shutdown"
+	BootReasonUpdate            = "update" // final action of an A/B install
+	BootReasonRestartInit       = "restart_init"
+	BootReasonConsole           = "console"       // TUI / console shell / power key
+	BootReasonFactoryReset      = "factory_reset" // wipe or unpair
+	BootReasonAgentFatal        = "agent_fatal"   // logger.Fatal crash dump
+	BootReasonUnclean           = "unclean"       // nothing recorded: power loss or kernel panic
+	BootReasonRollback          = "rollback"      // slot rollback by the bootloader
+)
+
+// BootReason is one journal entry. It is written just before the action is
+// taken and shipped on the next boot, so it survives the reboot.
+type BootReason struct {
+	At     time.Time `json:"at" cbor:"1,keyasint,omitempty"`
+	Kind   string    `json:"kind" cbor:"2,keyasint,omitempty"`
+	Detail string    `json:"detail,omitempty" cbor:"3,keyasint,omitempty"`
+	// Action is what the agent did: reboot | poweroff | restart_init | kexec.
+	Action string `json:"action,omitempty" cbor:"4,keyasint,omitempty"`
+	// Uptime of the boot that ended, in seconds.
+	UptimeSeconds int64 `json:"uptimeSeconds" cbor:"5,keyasint,omitempty"`
+	// BootID of the boot that ended.
+	BootID string `json:"bootId,omitempty" cbor:"6,keyasint,omitempty"`
+	Slot   string `json:"slot,omitempty" cbor:"7,keyasint,omitempty"`
+	// AgentVersion that recorded the entry.
+	AgentVersion string `json:"agentVersion,omitempty" cbor:"8,keyasint,omitempty"`
+	// Actor identifies who asked (support scope): user id for remote actions,
+	// empty for autonomous ones.
+	Actor string `json:"actor,omitempty" cbor:"9,keyasint,omitempty"`
+}
+
+// Heartbeat is the JSON body on edge.<id>.heartbeat. The first three keys are
+// the legacy shape and must stay exactly as they are; the rest are additive.
+type Heartbeat struct {
+	Status    string    `json:"status"`
+	LatencyMs int       `json:"latency_to_backend_ms"`
+	Timestamp time.Time `json:"timestamp"`
+
+	Transport     string `json:"transport,omitempty"` // tcp | kcp | wss
+	BootID        string `json:"boot_id,omitempty"`
+	AgentVersion  string `json:"agent_version,omitempty"`
+	UptimeSeconds int64  `json:"uptime_s,omitempty"`
+	// StateRevision is a hash of the last published DeviceState so the
+	// backend can detect a missed state publish and request one.
+	StateRevision string `json:"state_rev,omitempty"`
+	// Protocol is the desired-state protocol the device speaks (0 legacy, 1).
+	Protocol int `json:"protocol,omitempty"`
+}

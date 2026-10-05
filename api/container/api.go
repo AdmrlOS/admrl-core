@@ -83,6 +83,31 @@ type ContainerStatus struct {
 
 	// In-flight transition / update progress (omitted during steady state)
 	Transition *ContainerTransition `json:"transition,omitempty" cbor:"7,keyasint,omitempty,omitzero"`
+
+	// SecretFiles reports per-file apply status (metadata only, never content).
+	SecretFiles []SecretFileStatus `json:"secretFiles,omitempty" cbor:"9,keyasint,omitempty,omitzero"`
+
+	// Rollback is set while the device is refusing a configuration it rolled
+	// back from. The applied identity above is the configuration it fell back
+	// to. Cleared once a different configuration is applied. Optional so older
+	// peers keep decoding the rest of the struct.
+	Rollback *ContainerRollback `json:"rollback,omitempty" cbor:"8,keyasint,omitempty,omitzero"`
+
+	// Signature reports the image-signature verification result for the applied
+	// (or, while a transition is refused, the rejected) image. Nil when the
+	// device has no policy or an older agent.
+	Signature *SignatureStatus `json:"signature,omitempty" cbor:"10,keyasint,omitempty,omitzero"`
+}
+
+// ContainerRollback describes an automatic on-device workload rollback.
+type ContainerRollback struct {
+	FromConfigurationName string    `json:"fromConfigurationName,omitempty" cbor:"1,keyasint,omitempty,omitzero"`
+	FromVersion           int       `json:"fromVersion,omitempty"           cbor:"2,keyasint,omitempty,omitzero"`
+	FromImage             string    `json:"fromImage,omitempty"             cbor:"3,keyasint,omitempty,omitzero"`
+	ToVersion             int       `json:"toVersion,omitempty"             cbor:"4,keyasint,omitempty,omitzero"`
+	Reason                string    `json:"reason,omitempty"                cbor:"5,keyasint,omitempty,omitzero"`
+	Failures              int       `json:"failures,omitempty"              cbor:"6,keyasint,omitempty,omitzero"`
+	At                    time.Time `json:"at,omitempty"                    cbor:"7,keyasint,omitempty,omitzero"`
 }
 
 // ContainerTransition represents in-flight workload update progress (e.g. layer download, extraction).
@@ -125,6 +150,16 @@ type Configuration struct {
 	NFSMounts         []NFSMount        `json:"nfsMounts,omitempty" cbor:"14,keyasint,omitempty,omitzero"`
 	StageOnly         bool              `json:"stageOnly,omitempty" cbor:"15,keyasint,omitempty,omitzero"` // If true, pre-pull image and prepare resources, but do not activate/apply until stageOnly is false or maintenance window opens
 	ConfigurationName string            `json:"configurationName,omitempty" cbor:"16,keyasint,omitempty,omitzero"`
+	// Signature is the effective image-signature policy (org, fleet and configuration
+	// levels already merged by the backend). Nil means not enforced.
+	Signature *SignaturePolicy `json:"signature,omitempty" cbor:"18,keyasint,omitempty,omitzero"`
+
+	// SecretFiles are operator-managed secret files the device must place on
+	// its filesystem. Content is plaintext on the (authenticated, TLS) wire
+	// and MUST be applied and then dropped by the receiver: it is never
+	// cached, logged, or echoed back in a WorkloadReport. Optional so older
+	// peers keep decoding the rest of the struct.
+	SecretFiles []SecretFile `json:"secretFiles,omitempty" cbor:"17,keyasint,omitempty,omitzero"`
 }
 
 // AuthConfig contains authorization information for connecting to a Registry
@@ -162,17 +197,18 @@ type Mount struct {
 type Options struct {
 	// If true, the workloads manages the screen/inputs.
 	// If false, the Admiral Status UI remains the active TTY owner.
-	Interactive    *bool                `json:"interactive,omitempty" cbor:"1,keyasint,omitempty,omitzero"`
-	HostNamespaces []string             `json:"namespaces,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
-	HostResolvconf bool                 `json:"useHostResolv,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
-	HostHostsFile  bool                 `json:"useHostHosts,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
-	IsolateDevices bool                 `json:"isolateDevices,omitempty" cbor:"5,keyasint,omitempty,omitzero"`
-	ReadOnlyRoot   bool                 `json:"readOnlyRoot,omitempty" cbor:"6,keyasint,omitempty,omitzero"`
-	EphemeralRoot  bool                 `json:"ephemeralRoot,omitempty" cbor:"7,keyasint,omitempty,omitzero"`
-	RetentionLimit int                  `json:"retentionLimit,omitempty" cbor:"8,keyasint,omitempty,omitzero"`
-	ImageCleaning  *ImageCleaningPolicy `json:"imageCleaning,omitempty" cbor:"9,keyasint,omitempty,omitzero"`
-	AutoUpdate     *AutoUpdateConfig    `json:"autoUpdate,omitempty" cbor:"10,keyasint,omitempty,omitzero"`
-	ExposeDBus     bool                 `json:"exposeDBus,omitempty" cbor:"11,keyasint,omitempty,omitzero"`
+	Interactive          *bool                `json:"interactive,omitempty" cbor:"1,keyasint,omitempty,omitzero"`
+	HostNamespaces       []string             `json:"namespaces,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
+	HostResolvconf       bool                 `json:"useHostResolv,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
+	HostHostsFile        bool                 `json:"useHostHosts,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
+	IsolateDevices       bool                 `json:"isolateDevices,omitempty" cbor:"5,keyasint,omitempty,omitzero"`
+	ReadOnlyRoot         bool                 `json:"readOnlyRoot,omitempty" cbor:"6,keyasint,omitempty,omitzero"`
+	EphemeralRoot        bool                 `json:"ephemeralRoot,omitempty" cbor:"7,keyasint,omitempty,omitzero"`
+	RetentionLimit       int                  `json:"retentionLimit,omitempty" cbor:"8,keyasint,omitempty,omitzero"`
+	ImageCleaning        *ImageCleaningPolicy `json:"imageCleaning,omitempty" cbor:"9,keyasint,omitempty,omitzero"`
+	AutoUpdate           *AutoUpdateConfig    `json:"autoUpdate,omitempty" cbor:"10,keyasint,omitempty,omitzero"`
+	ExposeDBus           bool                 `json:"exposeDBus,omitempty" cbor:"11,keyasint,omitempty,omitzero"`
+	DisableHostBluetooth bool                 `json:"disableHostBluetooth,omitempty" cbor:"12,keyasint,omitempty,omitzero"`
 }
 
 // AutoUpdateConfig defines cron-based image update schedules
@@ -218,4 +254,25 @@ type ImageCleaningPolicy struct {
 	PruneDangling bool `json:"pruneDangling,omitempty" cbor:"5,keyasint,omitempty,omitzero"`
 	// IntervalHours is how often the scheduled cleaner runs. 0 = default (24h).
 	IntervalHours int `json:"intervalHours,omitempty" cbor:"6,keyasint,omitempty,omitzero"`
+}
+
+// SecretFile is a single secret file to place on the device.
+type SecretFile struct {
+	ID      string `json:"id,omitempty" cbor:"1,keyasint,omitempty,omitzero"`
+	Path    string `json:"path" cbor:"2,keyasint,omitempty,omitzero"`           // absolute path on the device
+	Mode    uint32 `json:"mode,omitempty" cbor:"3,keyasint,omitempty,omitzero"` // permission bits, e.g. 0600
+	UID     int    `json:"uid,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
+	GID     int    `json:"gid,omitempty" cbor:"5,keyasint,omitempty,omitzero"`
+	SHA256  string `json:"sha256,omitempty" cbor:"6,keyasint,omitempty,omitzero"` // hex digest of Content
+	Content []byte `json:"content,omitempty" cbor:"7,keyasint,omitempty,omitzero"`
+}
+
+// SecretFileStatus is the per-file apply outcome reported by the device.
+type SecretFileStatus struct {
+	ID        string    `json:"id,omitempty" cbor:"1,keyasint,omitempty,omitzero"`
+	Path      string    `json:"path" cbor:"2,keyasint,omitempty,omitzero"`
+	SHA256    string    `json:"sha256,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
+	State     string    `json:"state" cbor:"4,keyasint,omitempty,omitzero"` // "applied", "unchanged", "failed"
+	Error     string    `json:"error,omitempty" cbor:"5,keyasint,omitempty,omitzero"`
+	AppliedAt time.Time `json:"appliedAt,omitempty" cbor:"6,keyasint,omitempty,omitzero"`
 }
