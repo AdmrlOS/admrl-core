@@ -226,6 +226,14 @@ type FeatureFlags struct {
 	// ScreenshotsDisabled turns on-demand screenshots off for the device. It
 	// is a negative flag so that an absent key (a legacy backend) keeps them on.
 	ScreenshotsDisabled bool `json:"screenshotsDisabled,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
+	// CustomMetrics enables the workload custom-metrics socket: the workload
+	// writes counters/gauges (e.g. robot.fall) to a unix socket mounted into
+	// its container and the agent forwards them as edge_custom_* series.
+	// Absent (legacy backend) means off.
+	CustomMetrics bool `json:"customMetrics,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
+	// SSHDisabled turns the device's SSH server and remote shell sessions off.
+	// It is a negative flag so that an absent key (a legacy backend) keeps SSH on.
+	SSHDisabled bool `json:"sshDisabled,omitempty" cbor:"5,keyasint,omitempty,omitzero"`
 }
 
 // IdentityRequest represents a device querying the server for its configuration.

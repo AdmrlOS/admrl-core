@@ -41,6 +41,9 @@ type VolumeCommand struct {
 	Path         string `json:"path,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
 	SecureDelete bool   `json:"secureDelete,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
 	QuotaBytes   int64  `json:"quotaBytes,omitempty" cbor:"5,keyasint,omitempty,omitzero"`
+	// Backup names one backup snapshot (its timestamp directory, e.g.
+	// "20260510225937") for DELETE_BACKUP.
+	Backup string `json:"backup,omitempty" cbor:"6,keyasint,omitempty,omitzero"`
 }
 
 // VolumeResult is the acknowledgment of a volume command execution.
@@ -61,6 +64,19 @@ type VolumeInfo struct {
 	QuotaBytes int64     `json:"quotaBytes,omitempty" cbor:"6,keyasint,omitempty,omitzero"`
 	UsageBytes int64     `json:"usageBytes,omitempty" cbor:"7,keyasint,omitempty,omitzero"`
 	CreatedAt  time.Time `json:"createdAt,omitempty" cbor:"8,keyasint,omitempty,omitzero"`
+	// Hash is the on-disk volume id (directory name under /admrl/volumes).
+	Hash string `json:"hash,omitempty" cbor:"9,keyasint,omitempty,omitzero"`
+	// InUse is true when the current workload configuration references the volume.
+	InUse bool `json:"inUse,omitempty" cbor:"10,keyasint,omitempty,omitzero"`
+	// Backups lists the volume's backup snapshots, newest first. Nil on agents that predate it.
+	Backups []VolumeBackup `json:"backups,omitempty" cbor:"11,keyasint,omitempty,omitzero"`
+}
+
+// VolumeBackup is one read-only backup snapshot of a volume.
+type VolumeBackup struct {
+	Name       string    `json:"name" cbor:"1,keyasint,omitempty,omitzero"`
+	CreatedAt  time.Time `json:"createdAt,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
+	UsageBytes int64     `json:"usageBytes,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
 }
 
 // ContainerCommand represents an action to be taken on a container.
