@@ -52,7 +52,7 @@ const (
 // never a fault on its own: gateways and providers often filter ICMP; the
 // cloud item then quotes the TCP connect result instead.
 //
-// The path trace sends 5 TTL-limited probes per hop (max 8 hops) toward
+// The path trace sends 5 TTL-limited probes per hop (max 20 hops) toward
 // the cloud address. Hop rows read "10.0.0.1 sent 5 recv 4 loss 20% avg
 // 12 ms" or "* no reply" and are not Sensitive: they are the customer's own
 // network path, visible to org admins (the cloud address they end at is
@@ -70,7 +70,7 @@ const (
 	// ItemNetPathVerdict: where loss begins along the path and whether it
 	// carries through to the destination.
 	ItemNetPathVerdict = "network.path_verdict"
-	// ItemNetHopPrefix + TTL ("network.hop_1" .. "network.hop_8").
+	// ItemNetHopPrefix + TTL ("network.hop_1" .. "network.hop_20").
 	ItemNetHopPrefix = "network.hop_"
 	// ItemNetIfaceErrorsPrefix + interface name: absolute rx/tx error and
 	// drop counters (rx_crc_errors when exposed), carrier_changes, and the
