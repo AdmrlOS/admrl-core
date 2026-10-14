@@ -54,8 +54,9 @@ const (
 //
 // The path trace sends 5 TTL-limited probes per hop (max 8 hops) toward
 // the cloud address. Hop rows read "10.0.0.1 sent 5 recv 4 loss 20% avg
-// 12 ms" or "* no reply" and are Sensitive (ISP routers and public
-// addresses are customer-network detail). Loss at a mid-path hop alone is
+// 12 ms" or "* no reply" and are not Sensitive: they are the customer's own
+// network path, visible to org admins (the cloud address they end at is
+// already shown by the DNS lookup and Cloud TCP rows). Loss at a mid-path hop alone is
 // info (routers rate-limit ICMP); the hop where loss begins and the verdict
 // are warn/error only when the loss carries through to the destination.
 const (
