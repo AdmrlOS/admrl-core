@@ -42,6 +42,46 @@ const (
 	SectionServices = "services"
 )
 
+// Network-quality item keys (section "network"). Additive; items carry the
+// usual Level and, on warn/error, a Hint.
+//
+// The loss items summarise a 20-probe ICMP echo burst (100 ms apart, 1 s
+// per-probe timeout), e.g. "192.0.2.1: 19/20 replies, 5% loss, rtt
+// min/avg/max 1.0/2.1/9.4 ms, jitter 1.4 ms". Loss >= 2% is warn, >= 10%
+// error. A target that answers no ICMP at all is info ("ICMP unavailable"),
+// never a fault on its own: gateways and providers often filter ICMP; the
+// cloud item then quotes the TCP connect result instead.
+//
+// The path trace sends 5 TTL-limited probes per hop (max 8 hops) toward
+// the cloud address. Hop rows read "10.0.0.1 sent 5 recv 4 loss 20% avg
+// 12 ms" or "* no reply" and are Sensitive (ISP routers and public
+// addresses are customer-network detail). Loss at a mid-path hop alone is
+// info (routers rate-limit ICMP); the hop where loss begins and the verdict
+// are warn/error only when the loss carries through to the destination.
+const (
+	// ItemNetLossGateway: echo burst to the default gateway.
+	ItemNetLossGateway = "network.loss_gateway"
+	// ItemNetLossDNS: echo bursts to the resolv.conf nameservers (first 2,
+	// one value, worst level).
+	ItemNetLossDNS = "network.loss_dns"
+	// ItemNetLossCloud: echo burst to the resolved cloud API address.
+	ItemNetLossCloud = "network.loss_cloud"
+	// ItemNetPathVerdict: where loss begins along the path and whether it
+	// carries through to the destination.
+	ItemNetPathVerdict = "network.path_verdict"
+	// ItemNetHopPrefix + TTL ("network.hop_1" .. "network.hop_8").
+	ItemNetHopPrefix = "network.hop_"
+	// ItemNetIfaceErrorsPrefix + interface name: absolute rx/tx error and
+	// drop counters (rx_crc_errors when exposed), carrier_changes, and the
+	// growth during the probe window. Warn when a counter grew while
+	// probing or errors+drops exceed 1% of packets since boot. Interfaces
+	// with all-zero counters are omitted.
+	ItemNetIfaceErrorsPrefix = "network.iface_errors_"
+	// ItemNetIfaceErrors is the single ok row when no interface has any
+	// error or drop.
+	ItemNetIfaceErrors = "network.iface_errors"
+)
+
 // Request selects which probes to run. Empty = all. Probes that reach the
 // network (DNS, TCP latency) are the slow ones; Timeout bounds the whole run.
 type Request struct {
