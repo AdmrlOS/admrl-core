@@ -180,6 +180,11 @@ type GPU struct {
 	Model     string     `json:"model,omitempty" cbor:"1,keyasint,omitempty"`
 	Vendor    string     `json:"vendor,omitempty" cbor:"2,keyasint,omitempty"`
 	PCIDevice *PCIDevice `json:"pci,omitempty" cbor:"3,keyasint,omitempty"`
+	// DriverVersion is the proprietary or open kernel driver version, e.g.
+	// 615.78.08. CUDAVersion is the highest CUDA version that driver
+	// supports, e.g. 13.4.
+	DriverVersion string `json:"driverVersion,omitempty" cbor:"7,keyasint,omitempty"`
+	CUDAVersion   string `json:"cudaVersion,omitempty" cbor:"8,keyasint,omitempty"`
 }
 
 // Accelerator represents a processing accelerator (e.g., for AI/ML).

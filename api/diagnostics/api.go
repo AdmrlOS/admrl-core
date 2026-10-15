@@ -40,6 +40,7 @@ const (
 	SectionThermal  = "thermal"
 	SectionWorkload = "workload"
 	SectionServices = "services"
+	SectionGPU      = "gpu"
 )
 
 // Network-quality item keys (section "network"). Additive; items carry the
@@ -81,6 +82,23 @@ const (
 	// ItemNetIfaceErrors is the single ok row when no interface has any
 	// error or drop.
 	ItemNetIfaceErrors = "network.iface_errors"
+)
+
+// GPU item keys (section "gpu"). Additive; items carry the usual Level and,
+// on warn/error, a Hint. The GPU UUID and serial are deliberately never
+// reported.
+const (
+	// ItemGPUPowerPrefix + GPU index ("gpu.power_0"): board power draw vs the
+	// enforced power limit, e.g. "42 W of 215 W limit". Warn when draw is at
+	// or above 95% of the limit.
+	ItemGPUPowerPrefix = "gpu.power_"
+	// ItemGPUMemoryPrefix + GPU index ("gpu.memory_0"): VRAM used / total,
+	// e.g. "1 MiB of 8192 MiB (0%)". Warn at 90% used or more, error at 98%
+	// or more.
+	ItemGPUMemoryPrefix = "gpu.memory_"
+	// ItemGPUProbe: nvidia-smi missing or failing. Level info when the tool
+	// is absent, warn when it errors.
+	ItemGPUProbe = "gpu.probe"
 )
 
 // Request selects which probes to run. Empty = all. Probes that reach the

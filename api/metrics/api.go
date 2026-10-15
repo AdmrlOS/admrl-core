@@ -17,6 +17,20 @@ type DeviceMetrics struct {
 	Processes *ProcessMetrics   `json:"processes,omitempty" cbor:"9,keyasint,omitempty"`
 	Bluetooth *BluetoothMetrics `json:"bluetooth,omitempty" cbor:"10,keyasint,omitempty"`
 	Battery   *BatteryMetrics   `json:"battery,omitempty" cbor:"11,keyasint,omitempty"`
+	GPUs      []GPUMetrics      `json:"gpus,omitempty" cbor:"12,keyasint,omitempty"`
+}
+
+// GPUMetrics represents telemetry for one discrete GPU. Name is the product
+// name only; UUID and serial are deliberately never reported.
+type GPUMetrics struct {
+	Index              int     `json:"index" cbor:"1,keyasint,omitzero"`
+	Name               string  `json:"name,omitempty" cbor:"2,keyasint,omitempty"`
+	TemperatureCelsius float64 `json:"temperatureCelsius" cbor:"3,keyasint,omitzero"`
+	PowerWatts         float64 `json:"powerWatts" cbor:"4,keyasint,omitzero"`
+	PowerLimitWatts    float64 `json:"powerLimitWatts" cbor:"5,keyasint,omitzero"`
+	MemoryUsedBytes    uint64  `json:"memoryUsedBytes" cbor:"6,keyasint,omitzero"`
+	MemoryTotalBytes   uint64  `json:"memoryTotalBytes" cbor:"7,keyasint,omitzero"`
+	UtilizationPercent float64 `json:"utilizationPercent" cbor:"8,keyasint,omitzero"`
 }
 
 // BatteryMetrics represents device battery status telemetry
