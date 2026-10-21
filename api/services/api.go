@@ -22,6 +22,10 @@ const (
 	// HealthStopped: down and not wanted up (administratively stopped, or a
 	// service that ships with a ./down file).
 	HealthStopped = "stopped"
+	// HealthUnavailable: down because the hardware it needs is absent (for
+	// example wpa_supplicant on a board with no Wi-Fi, bluetoothd with no
+	// Bluetooth). Not a fault; Service.Reason says what is missing.
+	HealthUnavailable = "unavailable"
 	// HealthUnsupervised: no usable s6 status (s6-supervise not running, or
 	// the status file is unreadable).
 	HealthUnsupervised = "unsupervised"
@@ -67,6 +71,7 @@ type Summary struct {
 	Restarting   int `json:"restarting" cbor:"6,keyasint,omitempty"`
 	Stopped      int `json:"stopped" cbor:"7,keyasint,omitempty"`
 	Unsupervised int `json:"unsupervised" cbor:"8,keyasint,omitempty"`
+	Unavailable  int `json:"unavailable" cbor:"9,keyasint,omitempty"`
 }
 
 // Service is one supervised service.

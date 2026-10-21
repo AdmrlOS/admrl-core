@@ -50,6 +50,23 @@ type BluetoothMetrics struct {
 	AppleEcosystem     int     `json:"appleEcosystem" cbor:"5,keyasint,omitzero"`
 	GenericCount       int     `json:"genericCount" cbor:"6,keyasint,omitzero"`
 	EstimatedHumanLoad int     `json:"estimatedHumanLoad,omitempty" cbor:"7,keyasint,omitempty"`
+
+	// AdvertsPerMin is raw scan-callback invocations per minute, counted before the noise-floor filter.
+	AdvertsPerMin float64 `json:"advertsPerMin,omitempty" cbor:"8,keyasint,omitempty"`
+	// DevicesPerWindow is the mean number of unique addresses seen per scan window.
+	DevicesPerWindow float64 `json:"devicesPerWindow,omitempty" cbor:"9,keyasint,omitempty"`
+	// SamplesPerDevice is the mean per-device sample count per scan window.
+	SamplesPerDevice float64 `json:"samplesPerDevice,omitempty" cbor:"10,keyasint,omitempty"`
+	// ScanFailures is the number of scan errors since boot (monotonic).
+	ScanFailures int `json:"scanFailures,omitempty" cbor:"11,keyasint,omitempty"`
+	// ScanResets is the number of heavy BLE driver resets since boot (monotonic).
+	ScanResets int `json:"scanResets,omitempty" cbor:"12,keyasint,omitempty"`
+	// Handoffs is the number of MAC-rotation identity stitches since boot (monotonic).
+	Handoffs int `json:"handoffs,omitempty" cbor:"13,keyasint,omitempty"`
+	// FixturesKnown is the current number of known fixtures.
+	FixturesKnown int `json:"fixturesKnown,omitempty" cbor:"14,keyasint,omitempty"`
+	// ActiveDevices is the number of tracked devices that have not timed out.
+	ActiveDevices int `json:"activeDevices,omitempty" cbor:"15,keyasint,omitempty"`
 }
 
 // CPUMetrics represents CPU usage statistics

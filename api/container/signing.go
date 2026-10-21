@@ -17,24 +17,30 @@ import "time"
 // A signature from ANY configured root is accepted. New CBOR keys only; never
 // renumber.
 type SignaturePolicy struct {
-	Required   bool           `json:"required,omitempty"   cbor:"1,keyasint,omitempty,omitzero"`
-	CosignKeys []CosignKey    `json:"cosignKeys,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
-	Notation   *NotationTrust `json:"notation,omitempty"   cbor:"3,keyasint,omitempty,omitzero"`
+	// Require a trusted image signature before running; cannot relax an organisation or fleet requirement.
+	Required bool `json:"required,omitempty"   cbor:"1,keyasint,omitempty,omitzero"`
+	// Trusted Cosign public keys; a signature from any configured key is accepted.
+	CosignKeys []CosignKey `json:"cosignKeys,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
+	// Trusted Notation certificates and allowed signer identities.
+	Notation *NotationTrust `json:"notation,omitempty"   cbor:"3,keyasint,omitempty,omitzero"`
 }
 
 // CosignKey is a trusted cosign public key.
 type CosignKey struct {
-	Name      string `json:"name,omitempty" cbor:"1,keyasint,omitempty,omitzero"`
-	PublicKey string `json:"publicKey"      cbor:"2,keyasint,omitempty,omitzero"` // PEM, PKIX "PUBLIC KEY" (ECDSA, Ed25519 or RSA)
+	// Optional label for this trusted key, up to 128 characters.
+	Name string `json:"name,omitempty" cbor:"1,keyasint,omitempty,omitzero"`
+	// PEM-encoded PKIX public key for ECDSA, Ed25519, or RSA signatures.
+	PublicKey string `json:"publicKey"      cbor:"2,keyasint,omitempty,omitzero"`
 }
 
 // NotationTrust is a Notation trust store plus the signer identities allowed
 // to sign with it.
 type NotationTrust struct {
-	Name    string   `json:"name,omitempty" cbor:"1,keyasint,omitempty,omitzero"`
-	CACerts []string `json:"caCerts"        cbor:"2,keyasint,omitempty,omitzero"` // PEM certificates (roots or intermediates)
-	// TrustedIdentities are leaf-certificate subjects (RFC 2253 form, e.g.
-	// "CN=ci,O=Acme") or "*" for any signer chaining to CACerts.
+	// Optional label for this trust store, up to 128 characters.
+	Name string `json:"name,omitempty" cbor:"1,keyasint,omitempty,omitzero"`
+	// PEM-encoded root or intermediate certificates trusted for Notation signatures.
+	CACerts []string `json:"caCerts"        cbor:"2,keyasint,omitempty,omitzero"`
+	// Allowed certificate subjects in RFC 2253 form, or * for any signer trusted by these certificates.
 	TrustedIdentities []string `json:"trustedIdentities" cbor:"3,keyasint,omitempty,omitzero"`
 }
 

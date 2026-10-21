@@ -52,6 +52,56 @@ type Specification struct {
 	// Security is the TPM and disk encryption posture. Nil on agents that
 	// predate it: treat as "not reported", never as "absent".
 	Security *SecurityPosture `json:"security,omitempty" cbor:"17,keyasint,omitempty"`
+	// CANBuses lists SocketCAN interfaces (see CANBus).
+	CANBuses []CANBus `json:"canBuses,omitempty" cbor:"18,keyasint,omitempty"`
+	// Partitions is the Admiral partition layout of the boot disk, in disk
+	// order: (esp), boot-a, boot-b, app, admrl. Each boot slot holds the
+	// kernel and verity rootfs for that slot; there are no separate rootfs
+	// partitions. Mount state and usage live in state.storage; the active and
+	// known-good slot in state.boot. Empty on agents that predate it.
+	Partitions []Partition `json:"partitions,omitempty" cbor:"19,keyasint,omitempty"`
+}
+
+// Partition is one partition of the boot disk.
+type Partition struct {
+	Name      string `json:"name" cbor:"1,keyasint,omitempty"`             // kernel name: mmcblk0p2, nvme0n1p2
+	Disk      string `json:"disk,omitempty" cbor:"2,keyasint,omitempty"`   // parent block device: mmcblk0
+	Number    uint32 `json:"number,omitempty" cbor:"3,keyasint,omitempty"` // 1-based partition number
+	Label     string `json:"label,omitempty" cbor:"4,keyasint,omitempty"`  // GPT PARTNAME as written
+	Role      string `json:"role,omitempty" cbor:"5,keyasint,omitempty"`   // esp | boot-a | boot-b | app | admrl | other
+	Slot      string `json:"slot,omitempty" cbor:"6,keyasint,omitempty"`   // A | B for boot-a/boot-b
+	SizeBytes uint64 `json:"sizeBytes,omitempty" cbor:"7,keyasint,omitempty"`
+	// RoleFrom says how Role was decided: label | position.
+	RoleFrom string `json:"roleFrom,omitempty" cbor:"8,keyasint,omitempty"`
+}
+
+// CANBus is a SocketCAN interface found on the device (ARPHRD_CAN), e.g. the
+// Jetson mttcan controllers or a USB/SPI CAN adapter. Nil/empty on agents that
+// predate it: treat as "not reported", never as "no CAN".
+type CANBus struct {
+	Name    string `json:"name" cbor:"1,keyasint,omitempty"`              // can0
+	Driver  string `json:"driver,omitempty" cbor:"2,keyasint,omitempty"`  // mttcan, gs_usb, mcp251xfd
+	Bitrate uint32 `json:"bitrate,omitempty" cbor:"3,keyasint,omitempty"` // nominal bit/s, 0 = not configured
+	FD      bool   `json:"fd,omitempty" cbor:"4,keyasint,omitempty"`      // CAN FD enabled
+	// State is the controller state: ERROR-ACTIVE, ERROR-WARNING,
+	// ERROR-PASSIVE, BUS-OFF, STOPPED, or "" when down/unknown.
+	State string `json:"state,omitempty" cbor:"5,keyasint,omitempty"`
+	Up    bool   `json:"up,omitempty" cbor:"6,keyasint,omitempty"`
+	// Nodes are MCUs discovered on this bus by the Admiral CAN bootloader
+	// protocol. Reserved: no agent populates it yet.
+	Nodes []MCUNode `json:"nodes,omitempty" cbor:"7,keyasint,omitempty"`
+}
+
+// MCUNode is a microcontroller reachable over CAN that runs the Admiral
+// bootloader. Reserved for the future MCU management feature.
+type MCUNode struct {
+	NodeID            uint32 `json:"nodeId" cbor:"1,keyasint,omitempty"`
+	Name              string `json:"name,omitempty" cbor:"2,keyasint,omitempty"`
+	Chip              string `json:"chip,omitempty" cbor:"3,keyasint,omitempty"` // e.g. STM32G474
+	BootloaderVersion string `json:"bootloaderVersion,omitempty" cbor:"4,keyasint,omitempty"`
+	FirmwareVersion   string `json:"firmwareVersion,omitempty" cbor:"5,keyasint,omitempty"`
+	FirmwareImage     string `json:"firmwareImage,omitempty" cbor:"6,keyasint,omitempty"`
+	State             string `json:"state,omitempty" cbor:"7,keyasint,omitempty"` // app | bootloader | updating | unresponsive
 }
 
 // SecureBootState captures the complete trusted firmware boot posture.
@@ -151,6 +201,12 @@ type Disk struct {
 	Bus          string `json:"bus,omitempty" cbor:"2,keyasint,omitempty"`
 	SerialNumber string `json:"serialNumber,omitempty" cbor:"3,keyasint,omitempty"`
 	Size         uint64 `json:"sizeBytes" cbor:"4,keyasint,omitzero"`
+	// Name is the kernel block device (nvme0n1, mmcblk0, sda). Media is
+	// nvme | emmc | sd | usb | sata | scsi | virtio. Removable mirrors
+	// /sys/block/<name>/removable. Empty on agents that predate them.
+	Name      string `json:"name,omitempty" cbor:"5,keyasint,omitempty"`
+	Media     string `json:"media,omitempty" cbor:"6,keyasint,omitempty"`
+	Removable bool   `json:"removable,omitempty" cbor:"7,keyasint,omitempty"`
 }
 
 // NetworkInterface represents a network interface.
@@ -180,6 +236,12 @@ type GPU struct {
 	Model     string     `json:"model,omitempty" cbor:"1,keyasint,omitempty"`
 	Vendor    string     `json:"vendor,omitempty" cbor:"2,keyasint,omitempty"`
 	PCIDevice *PCIDevice `json:"pci,omitempty" cbor:"3,keyasint,omitempty"`
+	// Integrated is true for SoC-integrated devices (e.g. Jetson iGPU, DLA)
+	// that are not enumerated on PCI. Node is the platform/sysfs node the
+	// device was discovered at; Driver is the bound kernel driver.
+	Integrated bool   `json:"integrated,omitempty" cbor:"4,keyasint,omitempty"`
+	Driver     string `json:"driver,omitempty" cbor:"5,keyasint,omitempty"`
+	Node       string `json:"node,omitempty" cbor:"6,keyasint,omitempty"`
 	// DriverVersion is the proprietary or open kernel driver version, e.g.
 	// 615.78.08. CUDAVersion is the highest CUDA version that driver
 	// supports, e.g. 13.4.
@@ -192,6 +254,12 @@ type Accelerator struct {
 	Model     string     `json:"model,omitempty" cbor:"1,keyasint,omitempty"`
 	Vendor    string     `json:"vendor,omitempty" cbor:"2,keyasint,omitempty"`
 	PCIDevice *PCIDevice `json:"pci,omitempty" cbor:"3,keyasint,omitempty"`
+	// Integrated is true for SoC-integrated devices (e.g. Jetson iGPU, DLA)
+	// that are not enumerated on PCI. Node is the platform/sysfs node the
+	// device was discovered at; Driver is the bound kernel driver.
+	Integrated bool   `json:"integrated,omitempty" cbor:"4,keyasint,omitempty"`
+	Driver     string `json:"driver,omitempty" cbor:"5,keyasint,omitempty"`
+	Node       string `json:"node,omitempty" cbor:"6,keyasint,omitempty"`
 }
 
 // Display represents an attached screen/monitor.
@@ -199,6 +267,10 @@ type Display struct {
 	Name        string `json:"name,omitempty" cbor:"1,keyasint,omitempty"`
 	Resolution  string `json:"resolution,omitempty" cbor:"2,keyasint,omitempty"`
 	RefreshRate string `json:"refreshRate,omitempty" cbor:"3,keyasint,omitempty"`
+	// Disconnected marks a connector with nothing attached (DRM status
+	// "disconnected"). Zero value = connected, which is what agents that
+	// predate it meant: they only listed connected outputs.
+	Disconnected bool `json:"disconnected,omitempty" cbor:"4,keyasint,omitempty"`
 }
 
 // SystemVersions holds the active software component versions running on the device.
@@ -239,6 +311,21 @@ type FeatureFlags struct {
 	// SSHDisabled turns the device's SSH server and remote shell sessions off.
 	// It is a negative flag so that an absent key (a legacy backend) keeps SSH on.
 	SSHDisabled bool `json:"sshDisabled,omitempty" cbor:"5,keyasint,omitempty,omitzero"`
+	// EdgeWireTargets is the per-device EdgeWire target allowlist (RFC section 9):
+	// the only local endpoints a session may reach. Absent or empty means
+	// deny-all.
+	EdgeWireTargets []EdgeWireTarget `json:"edgewireTargets,omitempty" cbor:"6,keyasint,omitempty,omitzero"`
+}
+
+// EdgeWireTarget is one entry of the per-device EdgeWire target allowlist
+// (RFC section 9). Grants name targets by ID; the device resolves the ID here
+// and never accepts an address from the grant.
+type EdgeWireTarget struct {
+	ID      string `json:"id" cbor:"1,keyasint"`
+	Kind    string `json:"kind" cbor:"2,keyasint"` // tcp|udp|unix
+	Address string `json:"address" cbor:"3,keyasint"`
+	// AllowLAN permits a non-loopback address.
+	AllowLAN bool `json:"allowLan,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
 }
 
 // IdentityRequest represents a device querying the server for its configuration.

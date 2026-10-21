@@ -26,9 +26,11 @@
 package state
 
 import (
+	"encoding/json"
 	"time"
 
 	"github.com/qdynamicsco/admrl-core/api/container"
+	"github.com/qdynamicsco/admrl-core/api/desired"
 	"github.com/qdynamicsco/admrl-core/api/device"
 	"github.com/qdynamicsco/admrl-core/api/network"
 )
@@ -83,14 +85,113 @@ type DeviceState struct {
 	Runtime *WorkloadRuntime `json:"runtime,omitempty" cbor:"16,keyasint,omitempty"`
 	// LocalOverride is set while a device-side edit (TUI, BLE, console shell)
 	// is merged over the backend bundle. Only allow-listed paths can be
-	// overridden locally (network.*, system.diagnosticsMode, system.timezone,
+	// overridden locally (network.*, system.diagnosticsMode,
 	// system.hostname); the device clears it automatically once the backend
 	// bundle renders the same effective result.
 	LocalOverride *LocalOverride `json:"localOverride,omitempty" cbor:"17,keyasint,omitempty"`
 	// Progress is the current set of long-running operations (see progress.go).
 	// Live updates ride backend.<id>.progress; this is the snapshot.
 	Progress *Progress `json:"progress,omitempty" cbor:"18,keyasint,omitempty"`
+	// Deadlines are the device's own check-in and self-restart timers.
+	// Nil on agents that predate device policy.
+	Deadlines *Deadlines `json:"deadlines,omitempty" cbor:"19,keyasint,omitempty"`
+	// Policy is the device policy in force after defaults and clamping,
+	// every field populated (lists carry customer entries only; built-in
+	// fallbacks are always added on top). Nil on agents that predate it.
+	Policy *desired.DevicePolicy `json:"policy,omitempty" cbor:"20,keyasint,omitempty"`
+	// PolicyClamped lists policy paths whose requested value was out of range
+	// or malformed and was replaced on the device.
+	PolicyClamped []string `json:"policyClamped,omitempty" cbor:"21,keyasint,omitempty"`
+	// EdgeWire lists the live EdgeWire sessions. Nil: the listener is not
+	// running (EdgeWire disabled on this device). Non-nil with no sessions:
+	// enabled and idle.
+	EdgeWire *EdgeWire `json:"edgewire,omitempty" cbor:"22,keyasint,omitempty"`
 }
+
+// EdgeWire is the device's EdgeWire listener: its admission limits and the
+// established sessions.
+type EdgeWire struct {
+	MaxSessions int `json:"maxSessions" cbor:"1,keyasint,omitempty"`
+	RescueSlots int `json:"rescueSlots" cbor:"2,keyasint,omitempty"`
+	// Sessions are the established sessions, oldest first. Always a JSON list.
+	Sessions []EdgeWireSession `json:"sessions" cbor:"3,keyasint,omitempty"`
+}
+
+// MarshalJSON renders Sessions as [] rather than null.
+func (e EdgeWire) MarshalJSON() ([]byte, error) {
+	type plain EdgeWire
+	if e.Sessions == nil {
+		e.Sessions = []EdgeWireSession{}
+	}
+	return json.Marshal(plain(e))
+}
+
+// EdgeWireSession is one established EdgeWire session.
+type EdgeWireSession struct {
+	SessionID string `json:"sessionId" cbor:"1,keyasint,omitempty"`
+	// Kind is "rescue" or "customer".
+	Kind string `json:"kind" cbor:"2,keyasint,omitempty"`
+	// Application is "ssh", "exec", "debug" or "workload".
+	Application string `json:"application" cbor:"3,keyasint,omitempty"`
+	// Path is direct, relay_udp, relay_tls, nats or other.
+	Path string `json:"path" cbor:"4,keyasint,omitempty"`
+	// Local/RemoteCandidate are ICE candidate types: host, srflx, prflx, relay.
+	LocalCandidate  string `json:"localCandidate,omitempty" cbor:"5,keyasint,omitempty"`
+	RemoteCandidate string `json:"remoteCandidate,omitempty" cbor:"6,keyasint,omitempty"`
+	// Local/RemoteAddr are ip:port; the backend redacts them for non-admins.
+	LocalAddr  string  `json:"localAddr,omitempty" cbor:"7,keyasint,omitempty"`
+	RemoteAddr string  `json:"remoteAddr,omitempty" cbor:"8,keyasint,omitempty"`
+	RTTMillis  float64 `json:"rttMs" cbor:"9,keyasint,omitempty"`
+	// OpenStreams and Flows are the current counts.
+	OpenStreams int64 `json:"openStreams" cbor:"10,keyasint,omitempty"`
+	Flows       int   `json:"flows" cbor:"11,keyasint,omitempty"`
+	// BytesTx/BytesRx are wire bytes summed over paths, local view.
+	BytesTx       uint64     `json:"bytesTx" cbor:"12,keyasint,omitempty"`
+	BytesRx       uint64     `json:"bytesRx" cbor:"13,keyasint,omitempty"`
+	StartedAt     time.Time  `json:"startedAt" cbor:"14,keyasint,omitempty"`
+	PathChangedAt *time.Time `json:"pathChangedAt,omitempty" cbor:"15,keyasint,omitempty"`
+}
+
+// Deadlines are the device's check-in and self-restart timers at CollectedAt.
+// Times are device wall clock (UTC). A zero time means "not armed".
+//
+// Restart rules on the device: until the backend is reached once in a boot,
+// the boot connectivity budget is armed (the device reboots at
+// BootBudgetExpiresAt). After that, the deadman is armed and fires MaxOffline
+// after the last successful backend contact. RestartAt/RestartReason is the
+// earliest armed one; while the device is online it is the boot budget only
+// (before commit) or nothing.
+type Deadlines struct {
+	// HeartbeatIntervalMs is the check-in interval in force.
+	HeartbeatIntervalMs int64 `json:"heartbeatIntervalMs" cbor:"1,keyasint,omitempty"`
+	// NextCheckInAt is when the next heartbeat is due.
+	NextCheckInAt time.Time `json:"nextCheckInAt,omitempty" cbor:"2,keyasint,omitempty"`
+	// BootCommitted is true once this boot reached the backend (an OS trial,
+	// if any, is committed at the same moment).
+	BootCommitted bool `json:"bootCommitted" cbor:"3,keyasint,omitempty"`
+	// BootBudgetExpiresAt is when the device reboots if the backend is still
+	// unreachable. Zero once committed.
+	BootBudgetExpiresAt time.Time `json:"bootBudgetExpiresAt,omitempty" cbor:"4,keyasint,omitempty"`
+	// OfflineSince is when the current backend outage began. Zero when online.
+	OfflineSince time.Time `json:"offlineSince,omitempty" cbor:"5,keyasint,omitempty"`
+	// DeadmanAt is last backend contact + MaxOffline, set only while offline
+	// after the boot was committed.
+	DeadmanAt time.Time `json:"deadmanAt,omitempty" cbor:"6,keyasint,omitempty"`
+	// RestartAt / RestartReason: the earliest armed self-restart.
+	// RestartReason is "boot_budget" | "deadman" | "".
+	RestartAt     time.Time `json:"restartAt,omitempty" cbor:"7,keyasint,omitempty"`
+	RestartReason string    `json:"restartReason,omitempty" cbor:"8,keyasint,omitempty"`
+	// MaxOfflineMs and BootBudgetMs are the limits in force, so the backend
+	// can project restarts while it cannot hear the device.
+	MaxOfflineMs int64 `json:"maxOfflineMs" cbor:"9,keyasint,omitempty"`
+	BootBudgetMs int64 `json:"bootBudgetMs" cbor:"10,keyasint,omitempty"`
+}
+
+// Restart reasons in Deadlines.RestartReason.
+const (
+	RestartReasonBootBudget = "boot_budget"
+	RestartReasonDeadman    = "deadman"
+)
 
 // System is the agent/OS view.
 type System struct {
@@ -282,7 +383,6 @@ type LocalOverride struct {
 	Network *network.NetworkConfiguration `json:"network,omitempty" cbor:"5,keyasint,omitempty"`
 	// System holds the non-network overridden values.
 	DiagnosticsMode *bool  `json:"diagnosticsMode,omitempty" cbor:"6,keyasint,omitempty"`
-	Timezone        string `json:"timezone,omitempty" cbor:"7,keyasint,omitempty"`
 	Hostname        string `json:"hostname,omitempty" cbor:"8,keyasint,omitempty"`
 	// Reason as typed by the person on site, if any.
 	Reason string `json:"reason,omitempty" cbor:"9,keyasint,omitempty"`
@@ -336,10 +436,29 @@ const (
 
 // BootReason is one journal entry. It is written just before the action is
 // taken and shipped on the next boot, so it survives the reboot.
+// BootLastState is a bounded, best-effort sample, not an exact reset timestamp.
+type BootLastState struct {
+	At             time.Time          `json:"at" cbor:"1,keyasint,omitempty"`
+	BootID         string             `json:"bootId" cbor:"2,keyasint,omitempty"`
+	UptimeSeconds  int64              `json:"uptimeSeconds" cbor:"3,keyasint,omitempty"`
+	MemAvailableKB int64              `json:"memAvailableKB,omitempty" cbor:"4,keyasint,omitempty"`
+	Load           string             `json:"load,omitempty" cbor:"5,keyasint,omitempty"`
+	PSI            map[string]float64 `json:"psiAvg10,omitempty" cbor:"6,keyasint,omitempty"`
+	TopPID         string             `json:"topPid,omitempty" cbor:"7,keyasint,omitempty"`
+	TopRSSKB       int64              `json:"topRssKB,omitempty" cbor:"8,keyasint,omitempty"`
+}
+
 type BootReason struct {
-	At     time.Time `json:"at" cbor:"1,keyasint,omitempty"`
-	Kind   string    `json:"kind" cbor:"2,keyasint,omitempty"`
-	Detail string    `json:"detail,omitempty" cbor:"3,keyasint,omitempty"`
+	// BootID remains the ended boot for backwards compatibility.
+	PreviousBootID string         `json:"previousBootId,omitempty" cbor:"10,keyasint,omitempty"`
+	CurrentBootID  string         `json:"currentBootId,omitempty" cbor:"11,keyasint,omitempty"`
+	DetectedAt     time.Time      `json:"detectedAt,omitempty" cbor:"12,keyasint,omitempty"`
+	TimeSource     string         `json:"timeSource,omitempty" cbor:"13,keyasint,omitempty"`
+	LastState      *BootLastState `json:"lastState,omitempty" cbor:"14,keyasint,omitempty"`
+	ResetEvidence  string         `json:"resetEvidence,omitempty" cbor:"15,keyasint,omitempty"`
+	At             time.Time      `json:"at" cbor:"1,keyasint,omitempty"`
+	Kind           string         `json:"kind" cbor:"2,keyasint,omitempty"`
+	Detail         string         `json:"detail,omitempty" cbor:"3,keyasint,omitempty"`
 	// Action is what the agent did: reboot | poweroff | restart_init | kexec.
 	Action string `json:"action,omitempty" cbor:"4,keyasint,omitempty"`
 	// Uptime of the boot that ended, in seconds.
@@ -370,4 +489,12 @@ type Heartbeat struct {
 	StateRevision string `json:"state_rev,omitempty"`
 	// Protocol is the desired-state protocol the device speaks (0 legacy, 1).
 	Protocol int `json:"protocol,omitempty"`
+	// HeartbeatSeconds is the check-in interval the device is using. The
+	// backend marks the device offline after desired.PresenceWindowFor(it).
+	// Zero (older agents) means the 60s default.
+	HeartbeatSeconds int `json:"heartbeat_s,omitempty"`
+	// DesiredRevision is the desired.Bundle Revision the device has applied,
+	// so the backend can see drift without a pull and nudge only devices
+	// that are behind.
+	DesiredRevision string `json:"desired_rev,omitempty"`
 }

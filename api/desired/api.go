@@ -84,6 +84,47 @@ type Bundle struct {
 	// edits are not bundles; they are a LocalOverride merged on top (see
 	// api/state).
 	Source string `json:"source,omitempty" cbor:"10,keyasint,omitempty"`
+	// Sections maps a section name (workload, network, identity, system,
+	// policy, ssh, usb, secrets) to the content hash of that section so the
+	// device applies only what changed. Revision is a hash over Sections.
+	Sections map[string]string `json:"sections,omitempty" cbor:"11,keyasint,omitempty"`
+}
+
+// Section names used as Bundle.Sections keys.
+const (
+	SectionWorkload = "workload"
+	SectionNetwork  = "network"
+	SectionIdentity = "identity"
+	SectionSystem   = "system"
+	SectionPolicy   = "policy"
+	SectionSSH      = "ssh"
+	SectionUSB      = "usb"
+	SectionSecrets  = "secrets"
+)
+
+// SSHAccess is the device's SSH key policy. It replaces the separate
+// backend.<id>.ssh.keys pull; the on-device file format is unchanged.
+type SSHAccess struct {
+	Version int `json:"v" cbor:"1,keyasint,omitempty"`
+	// Support enables the platform support key in addition to Keys.
+	Support bool     `json:"support" cbor:"2,keyasint,omitempty"`
+	Keys    []string `json:"keys" cbor:"3,keyasint,omitempty"`
+}
+
+// USBPolicy is the device's USB allow policy. It replaces the separate
+// backend.<id>.usb.policy pull and cmd.<id>.usb.policy push.
+type USBPolicy struct {
+	Version int       `json:"v" cbor:"1,keyasint,omitempty"`
+	Mode    string    `json:"mode" cbor:"2,keyasint,omitempty"` // allow-all | allow-list
+	Allow   []USBRule `json:"allow" cbor:"3,keyasint,omitempty"`
+}
+
+// USBRule matches a device by vendor/product ID or interface class.
+type USBRule struct {
+	VendorID       string `json:"vendor_id,omitempty" cbor:"1,keyasint,omitempty"`
+	ProductID      string `json:"product_id,omitempty" cbor:"2,keyasint,omitempty"`
+	InterfaceClass string `json:"interface_class,omitempty" cbor:"3,keyasint,omitempty"`
+	Comment        string `json:"comment,omitempty" cbor:"4,keyasint,omitempty"`
 }
 
 // SecretRef identifies a secret file without its content.
@@ -108,8 +149,15 @@ type SystemSpec struct {
 	Bluetooth string `json:"bluetooth,omitempty" cbor:"4,keyasint,omitempty"`
 	// Hostname override for the device.
 	Hostname string `json:"hostname,omitempty" cbor:"5,keyasint,omitempty"`
-	// Timezone (IANA) for the local console.
-	Timezone string `json:"timezone,omitempty" cbor:"6,keyasint,omitempty"`
+	// Policy is the device's operational policy (boot health, offline
+	// limits, heartbeat, telemetry, maintenance), already layered org <
+	// fleet < device by the backend. Nil means built-in defaults. See
+	// policy.go.
+	Policy *DevicePolicy `json:"policy,omitempty" cbor:"7,keyasint,omitempty"`
+	// SSH is the SSH key policy; nil means "leave as is".
+	SSH *SSHAccess `json:"ssh,omitempty" cbor:"8,keyasint,omitempty"`
+	// USB is the USB allow policy; nil means "leave as is".
+	USB *USBPolicy `json:"usb,omitempty" cbor:"9,keyasint,omitempty"`
 }
 
 // UpdatesSpec pins or channels OS updates.
@@ -133,6 +181,11 @@ type Push struct {
 	// (operator chose "discard" in the dashboard). "*" clears everything. The
 	// device honours this only from its cmd.<id>.desired subject.
 	ClearLocalOverride []string `json:"clearLocalOverride,omitempty" cbor:"5,keyasint,omitempty"`
+	// PullJitterSeconds, on a RevisionHint push, is the upper bound of the
+	// random delay the device waits before pulling. The backend scales it
+	// with the number of devices it is nudging so a fleet-wide change does
+	// not arrive as one burst. Zero means pull at once.
+	PullJitterSeconds int `json:"pullJitterSeconds,omitempty" cbor:"6,keyasint,omitempty"`
 }
 
 // Ack is the device's immediate reply to a Push.

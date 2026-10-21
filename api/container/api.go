@@ -176,6 +176,26 @@ type Configuration struct {
 	// cached, logged, or echoed back in a WorkloadReport. Optional so older
 	// peers keep decoding the rest of the struct.
 	SecretFiles []SecretFile `json:"secretFiles,omitempty" cbor:"17,keyasint,omitempty,omitzero"`
+
+	// EdgeWire exposes named services on workload namespace loopback only.
+	// Never resolve these against the host namespace, even for host-network workloads.
+	EdgeWire *EdgeWireConfiguration `json:"edgewire,omitempty" cbor:"19,keyasint,omitempty,omitzero"`
+}
+
+// EdgeWireConfiguration is replaced with the workload configuration; nil/empty revokes all services.
+type EdgeWireConfiguration struct {
+	// Services is the complete allowlist; empty removes all services.
+	Services []EdgeWireService `json:"services" bson:"services" cbor:"1,keyasint,omitempty,omitzero"`
+}
+
+// EdgeWireService names a container-loopback endpoint. Host addresses and Unix sockets are not supported.
+type EdgeWireService struct {
+	// Name uniquely identifies the service in workload-forward grants.
+	Name     string `json:"name" bson:"name" cbor:"1,keyasint,omitempty,omitzero"`
+	// Protocol is tcp or udp.
+	Protocol string `json:"protocol" bson:"protocol" cbor:"2,keyasint,omitempty,omitzero"`
+	// Port is the container-loopback port, between 1 and 65535.
+	Port     uint16 `json:"port" bson:"port" cbor:"3,keyasint,omitempty,omitzero"`
 }
 
 // AuthConfig contains authorization information for connecting to a Registry
