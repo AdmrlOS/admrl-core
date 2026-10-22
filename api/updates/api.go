@@ -44,6 +44,7 @@ type SystemState struct {
 	RootfsVersion  string            `json:"rootfs_version" cbor:"2,keyasint"`
 	ModulesVersion string            `json:"modules_version" cbor:"3,keyasint"`
 	PendingAction  string            `json:"pending_action,omitempty" cbor:"4,keyasint,omitempty"`
+	// Layers maps active-slot image_base names to dm-verity root hashes.
 	Layers         map[string]string `json:"layers,omitempty" cbor:"5,keyasint,omitempty"`
 }
 
