@@ -88,7 +88,7 @@ func cases() []vcase {
 				{Path: "link", Kind: KindSymlink, Target: "bin/run.sh"},
 			},
 		}),
-		typed("need", FrameNeed, Need{Mount: "/opt/app", Hashes: []string{"aa", "bb"}}),
+		typed("need", FrameNeed, Need{Mount: "/opt/app", Hashes: []string{"aa", "bb"}, Last: true}),
 		typed("blob", FrameBlob, Blob{Hash: "aa", Offset: 61440, Data: []byte{0, 1, 2, 255}, Last: true}),
 		typed("apply", FrameApply, Apply{
 			Mount: "/opt/app", Batch: 7, Restart: RestartOnChange,

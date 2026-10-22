@@ -100,6 +100,11 @@ type Entry struct {
 type Need struct {
 	Mount  string   `json:"mount" cbor:"0,keyasint,omitempty"`
 	Hashes []string `json:"hashes,omitempty" cbor:"1,keyasint,omitempty"`
+	// Last marks the final NEED for a MANIFEST. The device answers a manifest
+	// with one or more NEED frames (each within MaxPayload) and sets Last on
+	// the final one, which may carry no hashes; the client streams BLOBs only
+	// after Last.
+	Last bool `json:"last,omitempty" cbor:"2,keyasint,omitempty"`
 }
 
 // Blob carries a piece of an object of up to BlobPiece bytes. C2S.
