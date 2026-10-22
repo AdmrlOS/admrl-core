@@ -36,6 +36,7 @@ type SystemHeader struct {
 	Board        string `json:"board" cbor:"3,keyasint"`
 	Model        string `json:"model,omitempty" cbor:"4,keyasint,omitempty"`
 	HardwareRev  string `json:"hardware_rev,omitempty" cbor:"5,keyasint,omitempty"`
+	Target       string `json:"target,omitempty" cbor:"6,keyasint,omitempty"`
 }
 
 type SystemState struct {
