@@ -40,10 +40,11 @@ type SystemHeader struct {
 }
 
 type SystemState struct {
-	InitVersion    string `json:"init_version" cbor:"1,keyasint"`
-	RootfsVersion  string `json:"rootfs_version" cbor:"2,keyasint"`
-	ModulesVersion string `json:"modules_version" cbor:"3,keyasint"`
-	PendingAction  string `json:"pending_action,omitempty" cbor:"4,keyasint,omitempty"`
+	InitVersion    string            `json:"init_version" cbor:"1,keyasint"`
+	RootfsVersion  string            `json:"rootfs_version" cbor:"2,keyasint"`
+	ModulesVersion string            `json:"modules_version" cbor:"3,keyasint"`
+	PendingAction  string            `json:"pending_action,omitempty" cbor:"4,keyasint,omitempty"`
+	Layers         map[string]string `json:"layers,omitempty" cbor:"5,keyasint,omitempty"`
 }
 
 type UpdateManifest struct {
