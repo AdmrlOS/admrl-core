@@ -89,6 +89,9 @@ type DeviceState struct {
 	// system.hostname); the device clears it automatically once the backend
 	// bundle renders the same effective result.
 	LocalOverride *LocalOverride `json:"localOverride,omitempty" cbor:"17,keyasint,omitempty"`
+	// DevSession is set while a developer session holds the device (see
+	// api/devsync). Nil when none is active.
+	DevSession *DevSession `json:"devSession,omitempty" cbor:"23,keyasint,omitempty"`
 	// Progress is the current set of long-running operations (see progress.go).
 	// Live updates ride backend.<id>.progress; this is the snapshot.
 	Progress *Progress `json:"progress,omitempty" cbor:"18,keyasint,omitempty"`
@@ -366,6 +369,25 @@ type WorkloadRuntime struct {
 	AssignedConfigApplied bool `json:"assignedConfigApplied" cbor:"10,keyasint,omitempty"`
 	// CNIHealthy reports the workload bridge health check.
 	CNIHealthy *bool `json:"cniHealthy,omitempty" cbor:"11,keyasint,omitempty"`
+	// HeldBy names what is holding the assigned configuration back: "dev"
+	// while a developer session is active, empty otherwise.
+	HeldBy string `json:"heldBy,omitempty" cbor:"12,keyasint,omitempty"`
+	// ParkedVersion is the version of the configuration parked behind the
+	// hold, 0 when none is parked.
+	ParkedVersion int `json:"parkedVersion,omitempty" cbor:"13,keyasint,omitempty"`
+}
+
+// DevSession describes the developer session that currently holds the device.
+type DevSession struct {
+	ID      string    `json:"id" cbor:"0,keyasint,omitempty"`
+	User    string    `json:"user" cbor:"1,keyasint,omitempty"`
+	Since   time.Time `json:"since" cbor:"2,keyasint,omitempty"`
+	Expires time.Time `json:"expires" cbor:"3,keyasint,omitempty"`
+	// Mounts are the container destinations only.
+	Mounts []string `json:"mounts" cbor:"4,keyasint,omitempty"`
+	// Image is the session image override, empty when the configuration's
+	// image is kept.
+	Image string `json:"image,omitempty" cbor:"5,keyasint,omitempty"`
 }
 
 // LocalOverride describes a device-side override merged over the backend
@@ -403,6 +425,7 @@ const (
 	ConditionDegradedLink  = "DegradedLink" // True while on wss fallback or instability > 0
 	ConditionDiagnostics   = "DiagnosticsMode"
 	ConditionLocalOverride = "LocalOverride" // True while a LocalOverride is in effect
+	ConditionDevSession    = "DevSession"    // True while a developer session holds the device
 
 	// Backend-added.
 	ConditionOnline = "Online"
