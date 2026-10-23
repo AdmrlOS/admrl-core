@@ -1,5 +1,7 @@
 package updates
 
+import "fmt"
+
 // Message is the top-level envelope for all update protocol interactions.
 type Message struct {
 	CheckRequest     *UpdateCheckRequest     `json:"check_req,omitempty" cbor:"1,keyasint,omitempty"`
@@ -60,6 +62,29 @@ type UpdateFile struct {
 	URL    string        `json:"url" cbor:"2,keyasint"`
 	SHA256 string        `json:"sha256" cbor:"3,keyasint"`
 	Verity *VerityTarget `json:"verity,omitempty" cbor:"4,keyasint,omitempty"`
+	// Deltas are optional binary patches producing this file from an older
+	// version of it. The device uses one only when its active slot holds the
+	// exact base; otherwise, or on any failure, it downloads URL in full.
+	Deltas []FileDelta `json:"deltas,omitempty" cbor:"5,keyasint,omitempty" bson:"deltas,omitempty"`
+}
+
+// FileDelta is a zstd --patch-from patch from BaseSHA256 to the enclosing
+// UpdateFile's SHA256. Signature is a DER CMS signature over
+// DeltaStatement(...), made by the release builder's verity signing key.
+type FileDelta struct {
+	BaseSHA256 string `json:"base_sha256" cbor:"1,keyasint" bson:"base_sha256"`
+	URL        string `json:"url" cbor:"2,keyasint" bson:"url"`
+	SHA256     string `json:"sha256" cbor:"3,keyasint" bson:"sha256"`
+	Size       int64  `json:"size" cbor:"4,keyasint" bson:"size"`
+	TargetSize int64  `json:"target_size" cbor:"5,keyasint" bson:"target_size"`
+	Signature  []byte `json:"signature" cbor:"6,keyasint" bson:"signature"`
+}
+
+// DeltaStatement is the exact byte string a FileDelta signature covers. It
+// binds the patch to its base, its output and the slot path it is for.
+func DeltaStatement(path, baseSHA256, targetSHA256 string, targetSize int64, patchSHA256 string, patchSize int64) []byte {
+	return []byte(fmt.Sprintf("admiral-delta/v1\npath=%s\nbase=%s\ntarget=%s\ntarget_size=%d\npatch=%s\npatch_size=%d\n",
+		path, baseSHA256, targetSHA256, targetSize, patchSHA256, patchSize))
 }
 
 type VerityTarget struct {
