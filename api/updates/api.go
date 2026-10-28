@@ -48,6 +48,11 @@ type SystemState struct {
 	PendingAction  string            `json:"pending_action,omitempty" cbor:"4,keyasint,omitempty"`
 	// Layers maps active-slot image_base names to dm-verity root hashes.
 	Layers         map[string]string `json:"layers,omitempty" cbor:"5,keyasint,omitempty"`
+
+	// SlotManifestSHA256 is the sha256 of the exact signed manifest bytes of the
+	// slot the device is booted from. Empty for slots installed before the agent
+	// recorded it. Layers cannot see kernel/initramfs/DTB/boot.scr-only changes.
+	SlotManifestSHA256 string `json:"slot_manifest_sha256,omitempty" cbor:"6,keyasint,omitempty"`
 }
 
 type UpdateManifest struct {
@@ -101,4 +106,12 @@ type UpdateOperation struct {
 	Force     bool              `json:"force,omitempty" cbor:"5,keyasint,omitempty"`
 	Requires  map[string]string `json:"requires,omitempty" cbor:"6,keyasint,omitempty"`
 	Files     []UpdateFile      `json:"files,omitempty" cbor:"7,keyasint,omitempty"`
+
+	// SlotManifestSHA256 is the sha256 of the signed manifest Files came from;
+	// the device records it with the installed slot and reports it back.
+	SlotManifestSHA256 string `json:"slot_manifest_sha256,omitempty" cbor:"8,keyasint,omitempty"`
+	// RootfsLayerVersion is the version carried by the manifest's rootfs layer
+	// (the installed rootfs VERSION_ID), which differs from Version when a
+	// composed slot reuses a base rootfs. Trial judgement compares against it.
+	RootfsLayerVersion string `json:"rootfs_layer_version,omitempty" cbor:"9,keyasint,omitempty"`
 }
