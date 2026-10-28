@@ -39,6 +39,7 @@ type SystemHeader struct {
 	Model        string `json:"model,omitempty" cbor:"4,keyasint,omitempty"`
 	HardwareRev  string `json:"hardware_rev,omitempty" cbor:"5,keyasint,omitempty"`
 	Target       string `json:"target,omitempty" cbor:"6,keyasint,omitempty"`
+	TargetAware  bool   `json:"target_aware,omitempty" cbor:"7,keyasint,omitempty"`
 }
 
 type SystemState struct {
@@ -60,6 +61,7 @@ type UpdateManifest struct {
 	FinalAction string            `json:"final_action" cbor:"2,keyasint"`
 	TargetArch  string            `json:"target_arch" cbor:"3,keyasint"`
 	TargetBoard string            `json:"target_board" cbor:"4,keyasint"`
+	Target      string            `json:"target,omitempty" cbor:"5,keyasint,omitempty"`
 }
 
 type UpdateFile struct {
