@@ -252,6 +252,28 @@ type Boot struct {
 	LastSlotRepair *SlotRepair `json:"lastSlotRepair,omitempty" cbor:"11,keyasint,omitempty"`
 	// Cmdline is the kernel command line (support scope).
 	Cmdline string `json:"cmdline,omitempty" cbor:"12,keyasint,omitempty"`
+	// Rollback reports what each component can be manually rolled back to.
+	// Nil on agents that predate manual rollback.
+	Rollback *RollbackTargets `json:"rollback,omitempty" cbor:"13,keyasint,omitempty"`
+}
+
+// RollbackTargets is the manual rollback availability per component.
+type RollbackTargets struct {
+	Rootfs  *RollbackTarget `json:"rootfs,omitempty" cbor:"1,keyasint,omitempty"`
+	Initram *RollbackTarget `json:"initram,omitempty" cbor:"2,keyasint,omitempty"`
+}
+
+// RollbackTarget is one component's manual rollback option. Available is a
+// cheap pre-check; the device re-verifies the target before switching.
+type RollbackTarget struct {
+	Available   bool   `json:"available"`
+	FromVersion string `json:"fromVersion,omitempty"`
+	ToVersion   string `json:"toVersion,omitempty"`
+	// Slot is the A/B slot holding ToVersion (rootfs only).
+	Slot string `json:"slot,omitempty"`
+	// Reason is a device.RollbackReason* code when Available is false.
+	Reason string `json:"reason,omitempty"`
+	Detail string `json:"detail,omitempty"`
 }
 
 // Trial is an armed, unconfirmed A/B update.
@@ -450,11 +472,12 @@ const (
 	BootReasonRemoteShutdown    = "remote_shutdown"
 	BootReasonUpdate            = "update" // final action of an A/B install
 	BootReasonRestartInit       = "restart_init"
-	BootReasonConsole           = "console"       // TUI / console shell / power key
-	BootReasonFactoryReset      = "factory_reset" // wipe or unpair
-	BootReasonAgentFatal        = "agent_fatal"   // logger.Fatal crash dump
-	BootReasonUnclean           = "unclean"       // nothing recorded: power loss or kernel panic
-	BootReasonRollback          = "rollback"      // slot rollback by the bootloader
+	BootReasonConsole           = "console"         // TUI / console shell / power key
+	BootReasonFactoryReset      = "factory_reset"   // wipe or unpair
+	BootReasonAgentFatal        = "agent_fatal"     // logger.Fatal crash dump
+	BootReasonUnclean           = "unclean"         // nothing recorded: power loss or kernel panic
+	BootReasonRollback          = "rollback"        // slot rollback by the bootloader
+	BootReasonManualRollback    = "manual_rollback" // operator-requested slot rollback
 )
 
 // BootReason is one journal entry. It is written just before the action is

@@ -5,6 +5,8 @@ type Control struct {
 	Operation   OperationType  `json:"operation" cbor:"1,keyasint"`
 	Options     map[string]any `json:"options,omitempty" cbor:"2,keyasint,omitempty"`
 	WipeOptions *WipeOptions   `json:"wipeOptions,omitempty" cbor:"3,keyasint,omitempty"`
+	// Rollback carries the options of an OperationRollback.
+	Rollback *RollbackOptions `json:"rollback,omitempty" cbor:"4,keyasint,omitempty"`
 }
 
 // WipeOptions provides granular control over what payload data is destroyed during an OperationWipe.
@@ -27,7 +29,10 @@ const (
 	OperationUnpair OperationType = "unpair"
 	// OperationWipe clears dynamic payload data (images/volumes) without unpairing or resetting the OS.
 	OperationWipe OperationType = "wipe"
-	OperationNone OperationType = "none"
+	// OperationRollback switches a component back to the version the device
+	// still holds locally (the other A/B slot, or the previous agent binary).
+	OperationRollback OperationType = "rollback"
+	OperationNone     OperationType = "none"
 )
 
 // Specification holds the detailed hardware specification of a device.
