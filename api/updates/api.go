@@ -116,4 +116,8 @@ type UpdateOperation struct {
 	// (the installed rootfs VERSION_ID), which differs from Version when a
 	// composed slot reuses a base rootfs. Trial judgement compares against it.
 	RootfsLayerVersion string `json:"rootfs_layer_version,omitempty" cbor:"9,keyasint,omitempty"`
+	// CompressedURL, when set, is a zstd-compressed copy of URL. SHA256 still
+	// covers the decompressed bytes. Agents that do not know it ignore it and
+	// download URL.
+	CompressedURL string `json:"compressed_url,omitempty" cbor:"10,keyasint,omitempty"`
 }
