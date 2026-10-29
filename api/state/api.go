@@ -309,8 +309,9 @@ type CapsuleResult struct {
 	Variable    string    `json:"variable,omitempty" cbor:"1,keyasint,omitempty"`
 	CapsuleGUID string    `json:"capsuleGuid,omitempty" cbor:"2,keyasint,omitempty"`
 	ProcessedAt time.Time `json:"processedAt,omitempty" cbor:"3,keyasint,omitempty"`
-	// Status is the EFI_STATUS; 0 is success.
-	Status uint64 `json:"status" cbor:"4,keyasint,omitempty"`
+	// Status is the EFI_STATUS as 0x-prefixed hex; 0x0 is success. A string
+	// because error codes set bit 63, which BSON cannot store as an integer.
+	Status string `json:"status" cbor:"4,keyasint,omitempty"`
 }
 
 // CapsulePending is a capsule staged on the ESP and not yet verified.
