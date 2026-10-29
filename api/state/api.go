@@ -255,6 +255,84 @@ type Boot struct {
 	// Rollback reports what each component can be manually rolled back to.
 	// Nil on agents that predate manual rollback.
 	Rollback *RollbackTargets `json:"rollback,omitempty" cbor:"13,keyasint,omitempty"`
+	// Firmware is the UEFI/Tegra boot-firmware view. Nil on agents that
+	// predate it and on devices that did not boot through UEFI.
+	Firmware *Firmware `json:"firmware,omitempty" cbor:"14,keyasint,omitempty"`
+}
+
+// Firmware is the platform boot-firmware view (UEFI ESRT, Tegra QSPI boot
+// chain, UEFI capsule updates). Every field is best-effort: an absent value
+// means unknown, never a failure, and pointers distinguish 0 from unknown.
+type Firmware struct {
+	// Platform is "tegra" when the NVIDIA boot-chain variables or a tegra
+	// compatible are present; empty for generic UEFI.
+	Platform string `json:"platform,omitempty" cbor:"1,keyasint,omitempty"`
+	// ESRT lists the firmware resources the UEFI System Resource Table exposes.
+	ESRT []ESRTEntry `json:"esrt,omitempty" cbor:"2,keyasint,omitempty"`
+	// BootChain is the Tegra QSPI boot-chain selection (NVIDIA vendor GUID).
+	BootChain *BootChain `json:"bootChain,omitempty" cbor:"3,keyasint,omitempty"`
+	// CapsuleOnDisk reports OsIndicationsSupported' file-capsule-delivery bit.
+	CapsuleOnDisk *bool `json:"capsuleOnDisk,omitempty" cbor:"4,keyasint,omitempty"`
+	// LastCapsule is the firmware's own result for the last processed capsule.
+	LastCapsule *CapsuleResult `json:"lastCapsule,omitempty" cbor:"5,keyasint,omitempty"`
+	// L4TRelease is the Jetson Linux release from /etc/nv_tegra_release, e.g. 39.2.1.
+	L4TRelease string `json:"l4tRelease,omitempty" cbor:"6,keyasint,omitempty"`
+	// UEFIVersion is the firmware version string (DMI bios_version).
+	UEFIVersion string `json:"uefiVersion,omitempty" cbor:"7,keyasint,omitempty"`
+	// PendingCapsule is a staged capsule awaiting the next boot.
+	PendingCapsule *CapsulePending `json:"pendingCapsule,omitempty" cbor:"8,keyasint,omitempty"`
+	// LastUpdate is the post-boot verification of the last staged capsule.
+	LastUpdate *CapsuleUpdate `json:"lastUpdate,omitempty" cbor:"9,keyasint,omitempty"`
+}
+
+// ESRTEntry is one /sys/firmware/efi/esrt/entries/entryN.
+type ESRTEntry struct {
+	FWClass            string `json:"fwClass" cbor:"1,keyasint,omitempty"`
+	FWType             uint32 `json:"fwType" cbor:"2,keyasint,omitempty"`
+	FWVersion          uint32 `json:"fwVersion" cbor:"3,keyasint,omitempty"`
+	LowestSupported    uint32 `json:"lowestSupported" cbor:"4,keyasint,omitempty"`
+	CapsuleFlags       uint32 `json:"capsuleFlags" cbor:"5,keyasint,omitempty"`
+	LastAttemptVersion uint32 `json:"lastAttemptVersion" cbor:"6,keyasint,omitempty"`
+	// LastAttemptStatus is the ESRT status; 0 is success.
+	LastAttemptStatus uint32 `json:"lastAttemptStatus" cbor:"7,keyasint,omitempty"`
+}
+
+// BootChain is the NVIDIA BootChainFw* variable set. Nil members are absent.
+type BootChain struct {
+	Current *uint32 `json:"current,omitempty" cbor:"1,keyasint,omitempty"`
+	Next    *uint32 `json:"next,omitempty" cbor:"2,keyasint,omitempty"`
+	Status  *uint32 `json:"status,omitempty" cbor:"3,keyasint,omitempty"`
+}
+
+// CapsuleResult is an EFI_CAPSULE_RESULT_VARIABLE (CapsuleLast -> Capsule####).
+type CapsuleResult struct {
+	Variable    string    `json:"variable,omitempty" cbor:"1,keyasint,omitempty"`
+	CapsuleGUID string    `json:"capsuleGuid,omitempty" cbor:"2,keyasint,omitempty"`
+	ProcessedAt time.Time `json:"processedAt,omitempty" cbor:"3,keyasint,omitempty"`
+	// Status is the EFI_STATUS; 0 is success.
+	Status uint64 `json:"status" cbor:"4,keyasint,omitempty"`
+}
+
+// CapsulePending is a capsule staged on the ESP and not yet verified.
+type CapsulePending struct {
+	Name          string    `json:"name,omitempty" cbor:"1,keyasint,omitempty"`
+	SHA256        string    `json:"sha256,omitempty" cbor:"2,keyasint,omitempty"`
+	FWClass       string    `json:"fwClass,omitempty" cbor:"3,keyasint,omitempty"`
+	ExpectVersion uint32    `json:"expectVersion" cbor:"4,keyasint,omitempty"`
+	ChainBefore   *uint32   `json:"chainBefore,omitempty" cbor:"5,keyasint,omitempty"`
+	StagedAt      time.Time `json:"stagedAt,omitempty" cbor:"6,keyasint,omitempty"`
+}
+
+// CapsuleUpdate is the verified outcome of a staged capsule.
+type CapsuleUpdate struct {
+	SHA256        string  `json:"sha256,omitempty" cbor:"1,keyasint,omitempty"`
+	ExpectVersion uint32  `json:"expectVersion" cbor:"2,keyasint,omitempty"`
+	ChainBefore   *uint32 `json:"chainBefore,omitempty" cbor:"3,keyasint,omitempty"`
+	ChainAfter    *uint32 `json:"chainAfter,omitempty" cbor:"4,keyasint,omitempty"`
+	// Result is success | failed.
+	Result     string    `json:"result" cbor:"5,keyasint,omitempty"`
+	Detail     string    `json:"detail,omitempty" cbor:"6,keyasint,omitempty"`
+	VerifiedAt time.Time `json:"verifiedAt,omitempty" cbor:"7,keyasint,omitempty"`
 }
 
 // RollbackTargets is the manual rollback availability per component.
