@@ -64,6 +64,10 @@ type Applied struct {
 	DeltaSHA256 string `json:"deltaSha256" cbor:"2,keyasint"` // LayerResult.SHA256 of the delta used
 	OK          bool   `json:"ok" cbor:"3,keyasint"`          // rebuilt layer matched its diff_id
 	Error       string `json:"error,omitempty" cbor:"4,keyasint,omitempty"`
+	// BytesDownloaded is every delta byte received for this attempt, across
+	// retries and resumes, whether or not the download or apply completed.
+	// It is billed as registry fallback data.
+	BytesDownloaded int64 `json:"bytesDownloaded,omitempty" cbor:"5,keyasint,omitempty"`
 }
 
 // Request asks for deltas, or (when Report is set) reports outcomes.
@@ -78,6 +82,9 @@ type Request struct {
 	// Report, when non-empty, makes this an outcome report; Layers and Bases
 	// are ignored and the response carries only a Code.
 	Report []Applied `json:"report,omitempty" cbor:"5,keyasint,omitempty"`
+	// ReportID identifies one outcome report (random, per report) so the
+	// backend counts a retried report once.
+	ReportID string `json:"reportId,omitempty" cbor:"6,keyasint,omitempty"`
 }
 
 // LayerResult is the backend's answer for one requested layer.
