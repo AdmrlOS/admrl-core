@@ -88,6 +88,13 @@ type Bundle struct {
 	// policy, ssh, usb, secrets) to the content hash of that section so the
 	// device applies only what changed. Revision is a hash over Sections.
 	Sections map[string]string `json:"sections,omitempty" cbor:"11,keyasint,omitempty"`
+	// BundleFirst is set by backends that route every change of the sections
+	// they render through the bundle. Only then may an agent ignore the
+	// legacy per-section channels (cmd.<id>.network, identity, diagnostics
+	// mode, container). Older backends render the same sections but still
+	// deliver changes on the legacy channels, so absence means "keep them".
+	// Old decoders ignore the key.
+	BundleFirst bool `json:"bundleFirst,omitempty" cbor:"12,keyasint,omitempty"`
 }
 
 // Section names used as Bundle.Sections keys.
