@@ -121,6 +121,9 @@ type SecureBootState struct {
 	Supported bool `json:"supported,omitempty" cbor:"5,keyasint,omitempty"`
 	// Mechanism names what Enabled was read from. See SecureBootMechanism*.
 	Mechanism string `json:"mechanism,omitempty" cbor:"6,keyasint,omitempty"`
+	// Profile is the key enrolment profile the agent installed ("microsoft" or
+	// "admiral-only"). Omitted when unknown (not enrolled by the agent).
+	Profile string `json:"profile,omitempty" cbor:"7,keyasint,omitempty"`
 }
 
 // Product represents the overall system product information.
