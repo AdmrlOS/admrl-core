@@ -44,7 +44,9 @@ const SchemaVersion = 1
 type Request struct {
 	// Sections limits the reply to the named top-level sections
 	// ("workload", "network", "system", "boot", "transport", "time",
-	// "storage", "conditions", "bootReasons"). Empty = all.
+	// "storage", "conditions", "bootReasons", "localOverride", "edgewire",
+	// "progress", "services", "hardware", "security", "integrity", "init",
+	// "certs", "panic"). Empty = all.
 	Sections []string `json:"sections,omitempty" cbor:"1,keyasint,omitempty"`
 }
 
@@ -109,6 +111,25 @@ type DeviceState struct {
 	// running (EdgeWire disabled on this device). Non-nil with no sessions:
 	// enabled and idle.
 	EdgeWire *EdgeWire `json:"edgewire,omitempty" cbor:"22,keyasint,omitempty"`
+
+	// Health sections (health.go). All are best-effort and cached on the
+	// device; nil means "not reported", never "healthy" or "absent".
+	//
+	// Services summarises the s6 supervision tree.
+	Services *ServicesSummary `json:"services,omitempty" cbor:"24,keyasint,omitempty"`
+	// Hardware is the cached hardware inventory plus per-disk health.
+	Hardware *HardwareSummary `json:"hardware,omitempty" cbor:"25,keyasint,omitempty"`
+	// Security is the TPM and disk-encryption posture from the spec collector.
+	Security *device.SecurityPosture `json:"security,omitempty" cbor:"26,keyasint,omitempty"`
+	// Integrity is the last scrubber pass per target.
+	Integrity *Integrity `json:"integrity,omitempty" cbor:"27,keyasint,omitempty"`
+	// Init is the init binary crash-loop view.
+	Init *InitHealth `json:"init,omitempty" cbor:"28,keyasint,omitempty"`
+	// Certs lists the X.509 certificates the device holds or trusts for its
+	// control channel, soonest expiry first (capped).
+	Certs []CertExpiry `json:"certs,omitempty" cbor:"29,keyasint,omitempty"`
+	// Panic is the newest kernel panic/oops record found in pstore.
+	Panic *PanicRecord `json:"panic,omitempty" cbor:"30,keyasint,omitempty"`
 }
 
 // EdgeWire is the device's EdgeWire listener: its admission limits and the
@@ -258,6 +279,9 @@ type Boot struct {
 	// Firmware is the UEFI/Tegra boot-firmware view. Nil on agents that
 	// predate it and on devices that did not boot through UEFI.
 	Firmware *Firmware `json:"firmware,omitempty" cbor:"14,keyasint,omitempty"`
+	// RollbackHistory lists the last rollbacks (manual, trial, auto), newest
+	// first, at most 10. Derived from the persistent boot-reason journal.
+	RollbackHistory []RollbackEvent `json:"rollbackHistory,omitempty" cbor:"15,keyasint,omitempty"`
 }
 
 // Firmware is the platform boot-firmware view (UEFI ESRT, Tegra QSPI boot
@@ -518,15 +542,18 @@ const (
 	ConditionUnknown = "Unknown"
 
 	// Device-reported.
-	ConditionConverged     = "Converged"     // applied bundle == last accepted bundle
-	ConditionWorkloadReady = "WorkloadReady" // container RUNNING and not crashing
-	ConditionStorageOK     = "StorageOK"     // every Filesystem Level == ok and mount modes as expected
-	ConditionTimeSynced    = "TimeSynced"
-	ConditionUpdateTrial   = "UpdateTrial"  // True while a trial is pending
-	ConditionDegradedLink  = "DegradedLink" // True while on wss fallback or instability > 0
-	ConditionDiagnostics   = "DiagnosticsMode"
-	ConditionLocalOverride = "LocalOverride" // True while a LocalOverride is in effect
-	ConditionDevSession    = "DevSession"    // True while a developer session holds the device
+	ConditionConverged       = "Converged"     // applied bundle == last accepted bundle
+	ConditionWorkloadReady   = "WorkloadReady" // container RUNNING and not crashing
+	ConditionStorageOK       = "StorageOK"     // every Filesystem Level == ok and mount modes as expected
+	ConditionTimeSynced      = "TimeSynced"
+	ConditionUpdateTrial     = "UpdateTrial"  // True while a trial is pending
+	ConditionDegradedLink    = "DegradedLink" // True while on wss fallback or instability > 0
+	ConditionDiagnostics     = "DiagnosticsMode"
+	ConditionLocalOverride   = "LocalOverride"   // True while a LocalOverride is in effect
+	ConditionDevSession      = "DevSession"      // True while a developer session holds the device
+	ConditionServicesHealthy = "ServicesHealthy" // no supervised service is flapping, unstable, restarting or unsupervised
+	ConditionIntegrityOK     = "IntegrityOK"     // last scrub of every target passed (Unknown before the first pass)
+	ConditionCertsValid      = "CertsValid"      // no reported certificate is expired or about to expire
 
 	// Backend-added.
 	ConditionOnline = "Online"
