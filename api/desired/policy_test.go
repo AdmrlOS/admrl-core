@@ -233,7 +233,7 @@ func TestRegistryProxyResolve(t *testing.T) {
 	if Resolve(&DevicePolicy{RegistryProxy: &RegistryProxyPolicy{}}) != nil {
 		t.Fatal("empty section must resolve to nil")
 	}
-	if DefaultDevicePolicy().RegistryProxy != nil {
-		t.Fatal("default policy must leave registryProxy unset")
+	if rp := DefaultDevicePolicy().RegistryProxy; rp == nil || rp.Mode != RegistryProxyAuto {
+		t.Fatalf("default policy must report registryProxy auto: %+v", rp)
 	}
 }

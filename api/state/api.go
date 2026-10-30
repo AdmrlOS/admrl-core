@@ -130,6 +130,12 @@ type DeviceState struct {
 	Certs []CertExpiry `json:"certs,omitempty" cbor:"29,keyasint,omitempty"`
 	// Panic is the newest kernel panic/oops record found in pstore.
 	Panic *PanicRecord `json:"panic,omitempty" cbor:"30,keyasint,omitempty"`
+	// PolicyLists are the connectivity lists (NTP, probe targets, DNS, time
+	// sources) the device is using right now, with each entry's origin: the
+	// effective policy with the device's real API host and IPv6 state.
+	PolicyLists *desired.Lists `json:"policyLists,omitempty" cbor:"31,keyasint,omitempty"`
+	// Trust is the hub URLs and trust material in use (identifiers only).
+	Trust *Trust `json:"trust,omitempty" cbor:"32,keyasint,omitempty"`
 }
 
 // EdgeWire is the device's EdgeWire listener: its admission limits and the
@@ -241,6 +247,11 @@ type System struct {
 	MissingFirmware  []string      `json:"missingFirmware" cbor:"10,keyasint,omitempty"`
 	ThermalZones     []ThermalZone `json:"thermalZones" cbor:"11,keyasint,omitempty"`
 	PowerMode        string        `json:"powerMode,omitempty" cbor:"12,keyasint,omitempty"` // e.g. Jetson nvpmodel name
+	// PowerModes lists the power profiles available on this board (nvpmodel
+	// names); omitted when the board has none.
+	PowerModes []string `json:"powerModes,omitempty" cbor:"13,keyasint,omitempty"`
+	// Bluetooth is the current Bluetooth owner: "system" | "workload" | "off".
+	Bluetooth string `json:"bluetooth,omitempty" cbor:"14,keyasint,omitempty"`
 }
 
 // ThermalZone is one /sys/class/thermal zone.

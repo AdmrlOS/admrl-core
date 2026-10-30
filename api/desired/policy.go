@@ -77,6 +77,20 @@ type DevicePolicy struct {
 	// (HTTP-over-NATS, see api/imageproxy). Server-derived from the fleet's
 	// billed image-proxy setting; not user-editable through the policy API.
 	RegistryProxy *RegistryProxyPolicy `json:"registryProxy,omitempty" yaml:"registryProxy,omitempty" cbor:"5,keyasint,omitempty"`
+	// EdgeWire: the device EdgeWire listener's admission limits.
+	EdgeWire *EdgeWirePolicy `json:"edgewire,omitempty" yaml:"edgewire,omitempty" cbor:"6,keyasint,omitempty"`
+}
+
+// EdgeWirePolicy: EdgeWire listener admission limits.
+type EdgeWirePolicy struct {
+	// MaxSessions is the total session budget, rescue slots included.
+	MaxSessions *int `json:"maxSessions,omitempty" yaml:"maxSessions,omitempty" cbor:"1,keyasint,omitempty"`
+	// RescueSlots are reserved for rescue sessions; must be below MaxSessions.
+	RescueSlots *int `json:"rescueSlots,omitempty" yaml:"rescueSlots,omitempty" cbor:"2,keyasint,omitempty"`
+	// MaxStdio caps concurrent stdio streams.
+	MaxStdio *int `json:"maxStdio,omitempty" yaml:"maxStdio,omitempty" cbor:"3,keyasint,omitempty"`
+	// AcceptTimeout: how long an incoming session may take to be admitted.
+	AcceptTimeout Duration `json:"acceptTimeout,omitempty" yaml:"acceptTimeout,omitempty" cbor:"4,keyasint,omitempty"`
 }
 
 // RegistryProxyMode selects when the device pulls images through the backend.
@@ -180,6 +194,18 @@ type MaintenancePolicy struct {
 	TrimInterval            Duration         `json:"trimInterval,omitempty" yaml:"trimInterval,omitempty" cbor:"4,keyasint,omitempty"`
 	VolumeBackupInterval    Duration         `json:"volumeBackupInterval,omitempty" yaml:"volumeBackupInterval,omitempty" cbor:"5,keyasint,omitempty"`
 	BackupRetention         *BackupRetention `json:"backupRetention,omitempty" yaml:"backupRetention,omitempty" cbor:"6,keyasint,omitempty"`
+	// Update scheduler timers. A zero value is valid for the two that allow
+	// it and is written "0s".
+	//
+	// UpdateInitialWait: how long after boot the scheduler waits for the
+	// first configuration before polling for updates itself.
+	UpdateInitialWait Duration `json:"updateInitialWait,omitempty" yaml:"updateInitialWait,omitempty" cbor:"7,keyasint,omitempty"`
+	// UpdatePollBackoff: base delay between failed update polls.
+	UpdatePollBackoff Duration `json:"updatePollBackoff,omitempty" yaml:"updatePollBackoff,omitempty" cbor:"8,keyasint,omitempty"`
+	// UpdatePollDebounce: minimum gap between two update polls.
+	UpdatePollDebounce Duration `json:"updatePollDebounce,omitempty" yaml:"updatePollDebounce,omitempty" cbor:"9,keyasint,omitempty"`
+	// UpdateOpenJitter bounds the random delay after an update window opens.
+	UpdateOpenJitter Duration `json:"updateOpenJitter,omitempty" yaml:"updateOpenJitter,omitempty" cbor:"10,keyasint,omitempty"`
 }
 
 // BackupRetention is a grandfather-father-son schedule for volume snapshots:
@@ -190,6 +216,15 @@ type BackupRetention struct {
 	Days        *int     `json:"days,omitempty" yaml:"days,omitempty" cbor:"2,keyasint,omitempty"`
 	Weeks       *int     `json:"weeks,omitempty" yaml:"weeks,omitempty" cbor:"3,keyasint,omitempty"`
 	Months      *int     `json:"months,omitempty" yaml:"months,omitempty" cbor:"4,keyasint,omitempty"`
+}
+
+// DurationOfZero is DurationOf for fields whose minimum is 0: a zero value is
+// written "0s" so it stays distinct from unset.
+func DurationOfZero(v time.Duration) Duration {
+	if v <= 0 {
+		return "0s"
+	}
+	return DurationOf(v)
 }
 
 // ---- defaults and limits (single source for backend validation, device
@@ -242,6 +277,15 @@ var (
 	LimitRetentionDays           = IntLimit{"maintenance.backupRetention.days", 7, 0, 90}
 	LimitRetentionWeeks          = IntLimit{"maintenance.backupRetention.weeks", 4, 0, 52}
 	LimitRetentionMonths         = IntLimit{"maintenance.backupRetention.months", 4, 0, 24}
+	LimitUpdateInitialWait       = DurationLimit{"maintenance.updateInitialWait", 5 * time.Minute, 0, 30 * time.Minute}
+	LimitUpdatePollBackoff       = DurationLimit{"maintenance.updatePollBackoff", 15 * time.Second, 5 * time.Second, 5 * time.Minute}
+	LimitUpdatePollDebounce      = DurationLimit{"maintenance.updatePollDebounce", 5 * time.Minute, 30 * time.Second, time.Hour}
+	LimitUpdateOpenJitter        = DurationLimit{"maintenance.updateOpenJitter", 30 * time.Minute, 0, 6 * time.Hour}
+
+	LimitEdgeWireMaxSessions   = IntLimit{"edgewire.maxSessions", 16, 1, 64}
+	LimitEdgeWireRescueSlots   = IntLimit{"edgewire.rescueSlots", 4, 1, 16}
+	LimitEdgeWireMaxStdio      = IntLimit{"edgewire.maxStdio", 8, 1, 32}
+	LimitEdgeWireAcceptTimeout = DurationLimit{"edgewire.acceptTimeout", 45 * time.Second, 10 * time.Second, 5 * time.Minute}
 )
 
 // List limits.
@@ -271,7 +315,7 @@ func checkDur(out *[]PolicyIssue, d Duration, l DurationLimit) {
 		return
 	}
 	if v < l.Min || v > l.Max {
-		*out = append(*out, PolicyIssue{l.Path, fmt.Sprintf("must be between %s and %s", DurationOf(l.Min), DurationOf(l.Max))})
+		*out = append(*out, PolicyIssue{l.Path, fmt.Sprintf("must be between %s and %s", DurationOfZero(l.Min), DurationOf(l.Max))})
 	}
 }
 
@@ -369,11 +413,24 @@ func (p *DevicePolicy) Validate() []PolicyIssue {
 		checkDur(&out, m.FilesystemScrubInterval, LimitFilesystemScrubInterval)
 		checkDur(&out, m.TrimInterval, LimitTrimInterval)
 		checkDur(&out, m.VolumeBackupInterval, LimitVolumeBackupInterval)
+		checkDur(&out, m.UpdateInitialWait, LimitUpdateInitialWait)
+		checkDur(&out, m.UpdatePollBackoff, LimitUpdatePollBackoff)
+		checkDur(&out, m.UpdatePollDebounce, LimitUpdatePollDebounce)
+		checkDur(&out, m.UpdateOpenJitter, LimitUpdateOpenJitter)
 		if r := m.BackupRetention; r != nil {
 			checkDur(&out, r.RecentEvery, LimitRetentionRecentEvery)
 			checkInt(&out, r.Days, LimitRetentionDays)
 			checkInt(&out, r.Weeks, LimitRetentionWeeks)
 			checkInt(&out, r.Months, LimitRetentionMonths)
+		}
+	}
+	if w := p.EdgeWire; w != nil {
+		checkInt(&out, w.MaxSessions, LimitEdgeWireMaxSessions)
+		checkInt(&out, w.RescueSlots, LimitEdgeWireRescueSlots)
+		checkInt(&out, w.MaxStdio, LimitEdgeWireMaxStdio)
+		checkDur(&out, w.AcceptTimeout, LimitEdgeWireAcceptTimeout)
+		if w.MaxSessions != nil && w.RescueSlots != nil && *w.RescueSlots >= *w.MaxSessions {
+			out = append(out, PolicyIssue{LimitEdgeWireRescueSlots.Path, "must be less than maxSessions"})
 		}
 	}
 	if r := p.RegistryProxy; r != nil && !r.Mode.Valid() {
@@ -388,7 +445,8 @@ func (p *DevicePolicy) IsZero() bool {
 		(p.Connectivity == nil || p.Connectivity.isZero()) &&
 		(p.Telemetry == nil || *p.Telemetry == TelemetryPolicy{}) &&
 		(p.Maintenance == nil || p.Maintenance.isZero()) &&
-		(p.RegistryProxy == nil || p.RegistryProxy.Mode == "")
+		(p.RegistryProxy == nil || p.RegistryProxy.Mode == "") &&
+		(p.EdgeWire == nil || *p.EdgeWire == EdgeWirePolicy{})
 }
 
 func (c *ConnectivityPolicy) isZero() bool {
@@ -400,7 +458,8 @@ func (c *ConnectivityPolicy) isZero() bool {
 func (m *MaintenancePolicy) isZero() bool {
 	return m.UpdateCheckInterval == "" && m.IntegrityScrubInterval == "" && m.FilesystemScrubInterval == "" &&
 		m.TrimInterval == "" && m.VolumeBackupInterval == "" &&
-		(m.BackupRetention == nil || *m.BackupRetention == BackupRetention{})
+		(m.BackupRetention == nil || *m.BackupRetention == BackupRetention{}) &&
+		m.UpdateInitialWait == "" && m.UpdatePollBackoff == "" && m.UpdatePollDebounce == "" && m.UpdateOpenJitter == ""
 }
 
 // ---- layering ----
@@ -430,7 +489,7 @@ func pickL(dst *[]string, src []string) {
 // no layer sets anything (so an unconfigured device renders no policy and its
 // bundle revision does not change).
 func Resolve(layers ...*DevicePolicy) *DevicePolicy {
-	out := &DevicePolicy{Health: &HealthPolicy{}, Connectivity: &ConnectivityPolicy{}, Telemetry: &TelemetryPolicy{}, Maintenance: &MaintenancePolicy{BackupRetention: &BackupRetention{}}, RegistryProxy: &RegistryProxyPolicy{}}
+	out := &DevicePolicy{Health: &HealthPolicy{}, Connectivity: &ConnectivityPolicy{}, Telemetry: &TelemetryPolicy{}, Maintenance: &MaintenancePolicy{BackupRetention: &BackupRetention{}}, RegistryProxy: &RegistryProxyPolicy{}, EdgeWire: &EdgeWirePolicy{}}
 	for _, l := range layers {
 		if l == nil {
 			continue
@@ -474,6 +533,10 @@ func Resolve(layers ...*DevicePolicy) *DevicePolicy {
 			pickD(&o.FilesystemScrubInterval, m.FilesystemScrubInterval)
 			pickD(&o.TrimInterval, m.TrimInterval)
 			pickD(&o.VolumeBackupInterval, m.VolumeBackupInterval)
+			pickD(&o.UpdateInitialWait, m.UpdateInitialWait)
+			pickD(&o.UpdatePollBackoff, m.UpdatePollBackoff)
+			pickD(&o.UpdatePollDebounce, m.UpdatePollDebounce)
+			pickD(&o.UpdateOpenJitter, m.UpdateOpenJitter)
 			if r := m.BackupRetention; r != nil {
 				pickD(&o.BackupRetention.RecentEvery, r.RecentEvery)
 				pickI(&o.BackupRetention.Days, r.Days)
@@ -483,6 +546,13 @@ func Resolve(layers ...*DevicePolicy) *DevicePolicy {
 		}
 		if r := l.RegistryProxy; r != nil && r.Mode != "" {
 			out.RegistryProxy.Mode = r.Mode
+		}
+		if w := l.EdgeWire; w != nil {
+			o := out.EdgeWire
+			pickI(&o.MaxSessions, w.MaxSessions)
+			pickI(&o.RescueSlots, w.RescueSlots)
+			pickI(&o.MaxStdio, w.MaxStdio)
+			pickD(&o.AcceptTimeout, w.AcceptTimeout)
 		}
 	}
 	// Drop empty blocks so the wire form only carries what was set.
@@ -503,6 +573,9 @@ func Resolve(layers ...*DevicePolicy) *DevicePolicy {
 	}
 	if out.RegistryProxy.Mode == "" {
 		out.RegistryProxy = nil
+	}
+	if *out.EdgeWire == (EdgeWirePolicy{}) {
+		out.EdgeWire = nil
 	}
 	if out.IsZero() {
 		return nil
@@ -530,6 +603,17 @@ type Effective struct {
 	UpdateCheckInterval, IntegrityScrubInterval, FilesystemScrubInterval time.Duration
 	TrimInterval, VolumeBackupInterval, RetentionRecentEvery             time.Duration
 	RetentionDays, RetentionWeeks, RetentionMonths                       int
+
+	// Update scheduler timers.
+	UpdateInitialWait, UpdatePollBackoff, UpdatePollDebounce, UpdateOpenJitter time.Duration
+
+	// EdgeWire listener limits. EdgeWireRescueSlots < EdgeWireMaxSessions
+	// (clamped to MaxSessions-1, at least 1).
+	EdgeWireMaxSessions, EdgeWireRescueSlots, EdgeWireMaxStdio int
+	EdgeWireAcceptTimeout                                      time.Duration
+
+	// RegistryProxyMode is the registry proxy mode in force (auto when unset).
+	RegistryProxyMode RegistryProxyMode
 
 	// Clamped lists the paths whose requested value was out of range or
 	// malformed and was replaced (bad list entries are dropped).
@@ -609,7 +693,15 @@ func EffectiveOf(p *DevicePolicy) Effective {
 	var t TelemetryPolicy
 	var m MaintenancePolicy
 	var r BackupRetention
+	var w EdgeWirePolicy
+	var rp RegistryProxyPolicy
 	if p != nil {
+		if p.EdgeWire != nil {
+			w = *p.EdgeWire
+		}
+		if p.RegistryProxy != nil {
+			rp = *p.RegistryProxy
+		}
 		if p.Health != nil {
 			h = *p.Health
 		}
@@ -674,6 +766,27 @@ func EffectiveOf(p *DevicePolicy) Effective {
 	e.RetentionDays = e.num(r.Days, LimitRetentionDays)
 	e.RetentionWeeks = e.num(r.Weeks, LimitRetentionWeeks)
 	e.RetentionMonths = e.num(r.Months, LimitRetentionMonths)
+	e.UpdateInitialWait = e.dur(m.UpdateInitialWait, LimitUpdateInitialWait)
+	e.UpdatePollBackoff = e.dur(m.UpdatePollBackoff, LimitUpdatePollBackoff)
+	e.UpdatePollDebounce = e.dur(m.UpdatePollDebounce, LimitUpdatePollDebounce)
+	e.UpdateOpenJitter = e.dur(m.UpdateOpenJitter, LimitUpdateOpenJitter)
+
+	e.EdgeWireMaxSessions = e.num(w.MaxSessions, LimitEdgeWireMaxSessions)
+	e.EdgeWireRescueSlots = e.num(w.RescueSlots, LimitEdgeWireRescueSlots)
+	if e.EdgeWireRescueSlots >= e.EdgeWireMaxSessions {
+		e.EdgeWireRescueSlots = max(e.EdgeWireMaxSessions-1, 1)
+		e.Clamped = append(e.Clamped, LimitEdgeWireRescueSlots.Path)
+	}
+	e.EdgeWireMaxStdio = e.num(w.MaxStdio, LimitEdgeWireMaxStdio)
+	e.EdgeWireAcceptTimeout = e.dur(w.AcceptTimeout, LimitEdgeWireAcceptTimeout)
+
+	e.RegistryProxyMode = rp.Mode
+	if e.RegistryProxyMode == "" {
+		e.RegistryProxyMode = RegistryProxyAuto
+	} else if !e.RegistryProxyMode.Valid() {
+		e.RegistryProxyMode = RegistryProxyAuto
+		e.Clamped = append(e.Clamped, "registryProxy.mode")
+	}
 	return e
 }
 
@@ -727,12 +840,23 @@ func (e Effective) Policy() *DevicePolicy {
 			FilesystemScrubInterval: DurationOf(e.FilesystemScrubInterval),
 			TrimInterval:            DurationOf(e.TrimInterval),
 			VolumeBackupInterval:    DurationOf(e.VolumeBackupInterval),
+			UpdateInitialWait:       DurationOfZero(e.UpdateInitialWait),
+			UpdatePollBackoff:       DurationOf(e.UpdatePollBackoff),
+			UpdatePollDebounce:      DurationOf(e.UpdatePollDebounce),
+			UpdateOpenJitter:        DurationOfZero(e.UpdateOpenJitter),
 			BackupRetention: &BackupRetention{
 				RecentEvery: DurationOf(e.RetentionRecentEvery),
 				Days:        i(e.RetentionDays),
 				Weeks:       i(e.RetentionWeeks),
 				Months:      i(e.RetentionMonths),
 			},
+		},
+		RegistryProxy: &RegistryProxyPolicy{Mode: e.RegistryProxyMode},
+		EdgeWire: &EdgeWirePolicy{
+			MaxSessions:   i(e.EdgeWireMaxSessions),
+			RescueSlots:   i(e.EdgeWireRescueSlots),
+			MaxStdio:      i(e.EdgeWireMaxStdio),
+			AcceptTimeout: DurationOf(e.EdgeWireAcceptTimeout),
 		},
 	}
 }
