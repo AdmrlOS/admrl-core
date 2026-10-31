@@ -120,4 +120,10 @@ type UpdateOperation struct {
 	// covers the decompressed bytes. Agents that do not know it ignore it and
 	// download URL.
 	CompressedURL string `json:"compressed_url,omitempty" cbor:"10,keyasint,omitempty"`
+	// Deltas are optional zstd --patch-from patches producing the binary at
+	// URL from an older binary (initram only). The device uses one only when
+	// it holds the exact base; otherwise, or on any failure, it downloads as
+	// before. Signature is unused: the patch SHA256 and the output SHA256 are
+	// both checked. Agents that do not know the field ignore it.
+	Deltas []FileDelta `json:"deltas,omitempty" cbor:"11,keyasint,omitempty"`
 }
