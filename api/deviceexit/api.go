@@ -40,6 +40,14 @@ const (
 	ConditionExit = "DeviceExit"
 	// BootReasonExit is the boot-reason kind for the reboot into exit mode.
 	BootReasonExit = "device_exit"
+
+	// ConditionWorkloadVolumeReformatted is the DeviceState condition that
+	// is True for the boot that reformatted the workload volume; Reason
+	// says why (ReasonExitAbort after an aborted exit damaged it).
+	ConditionWorkloadVolumeReformatted = "WorkloadVolumeReformatted"
+	// ReasonExitAbort: staging of an aborted exit overwrote allocated
+	// chunks of the workload volume (or that could not be ruled out).
+	ReasonExitAbort = "device_exit_abort"
 )
 
 // Request ops.
@@ -274,6 +282,14 @@ type Preflight struct {
 	TargetDisk        string `cbor:"6,keyasint,omitempty" json:"targetDisk,omitempty"` // e.g. /dev/nvme0n1
 	ImageBytes        int64  `cbor:"7,keyasint,omitempty" json:"imageBytes"`           // compressed, from HEAD Content-Length; 0 = unknown, which is refused
 	ImageAcceptRanges bool   `cbor:"8,keyasint,omitempty" json:"imageAcceptRanges"`
+	// AbortRequiresReformat is true when the region staging would write
+	// (the tail of the disk, inside the main partition) overlaps allocated
+	// filesystem chunks of the workload volume, or the device cannot rule
+	// that out: aborting after staging then reformats the workload volume
+	// on the next normal boot (condition WorkloadVolumeReformatted, reason
+	// device_exit_abort) and the workload redeploys. Optional: older
+	// devices never set it and older readers ignore key 9.
+	AbortRequiresReformat bool `cbor:"9,keyasint,omitempty" json:"abortRequiresReformat,omitempty"`
 }
 
 // State is the device's exit state, in replies and on SubjectFmtState. The
