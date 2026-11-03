@@ -30,8 +30,16 @@ import (
 	"github.com/qdynamicsco/admrl-core/api/network"
 )
 
-// Protocol is the desired-state protocol version this package describes.
+// Protocol is the base desired-state protocol version: the minimum a host
+// must report for the bundle-first paths. Do not raise it for a capability;
+// backends compare `host.Protocol >= Protocol`, so raising it demotes every
+// existing agent.
 const Protocol = 1
+
+// ProtocolServices is the protocol an agent reports when it understands
+// Bundle.Services (multi-service sets). The backend stores the protocol per
+// host and uses `host.Protocol >= ProtocolServices` as the capability gate.
+const ProtocolServices = 2
 
 // PullRequest is sent on connect and whenever the device suspects drift.
 type PullRequest struct {
@@ -84,8 +92,8 @@ type Bundle struct {
 	// edits are not bundles; they are a LocalOverride merged on top (see
 	// api/state).
 	Source string `json:"source,omitempty" cbor:"10,keyasint,omitempty"`
-	// Sections maps a section name (workload, network, identity, system,
-	// policy, ssh, usb, secrets) to the content hash of that section so the
+	// Sections maps a section name (workload, services, network, identity,
+	// system, policy, ssh, usb, secrets) to the content hash of that section so the
 	// device applies only what changed. Revision is a hash over Sections.
 	Sections map[string]string `json:"sections,omitempty" cbor:"11,keyasint,omitempty"`
 	// BundleFirst is set by backends that route every change of the sections
@@ -95,6 +103,11 @@ type Bundle struct {
 	// deliver changes on the legacy channels, so absence means "keep them".
 	// Old decoders ignore the key.
 	BundleFirst bool `json:"bundleFirst,omitempty" cbor:"12,keyasint,omitempty"`
+	// Services is the multi-service workload (section SectionServices). A
+	// bundle never carries both Workload and Services: Workload is rendered
+	// for protocol < 2 agents only, and only when the set is expressible as a
+	// single-service configuration.
+	Services *container.ServiceSet `json:"services,omitempty" cbor:"13,keyasint,omitempty"`
 }
 
 // Section names used as Bundle.Sections keys.
@@ -107,6 +120,7 @@ const (
 	SectionSSH      = "ssh"
 	SectionUSB      = "usb"
 	SectionSecrets  = "secrets"
+	SectionServices = "services"
 )
 
 // SSHAccess is the device's SSH key policy. It replaces the separate

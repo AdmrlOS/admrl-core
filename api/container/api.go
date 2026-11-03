@@ -82,6 +82,10 @@ type VolumeBackup struct {
 // ContainerCommand represents an action to be taken on a container.
 type ContainerCommand struct {
 	Action string `json:"action" cbor:"1,keyasint,omitempty,omitzero"` // e.g., "START", "STOP", "RESTART", "GET_STATUS", "DELETE"
+
+	// Service targets one service of a multi-service set. Empty means the
+	// whole set (and the only container of a single-service workload).
+	Service string `json:"service,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
 }
 
 // ContainerStatus provides detailed runtime information about a container.
@@ -113,6 +117,12 @@ type ContainerStatus struct {
 	// (or, while a transition is refused, the rejected) image. Nil when the
 	// device has no policy or an older agent.
 	Signature *SignatureStatus `json:"signature,omitempty" cbor:"10,keyasint,omitempty,omitzero"`
+
+	// Services is the per-service status of a multi-service set. When set,
+	// State above is the set state (see the WorkloadState constants) and
+	// Image carries the first service's image for readers that predate
+	// Services. Nil on single-service agents.
+	Services []ServiceStatus `json:"services,omitempty" cbor:"11,keyasint,omitempty,omitzero"`
 }
 
 // ContainerRollback describes an automatic on-device workload rollback.
@@ -147,6 +157,11 @@ type WorkloadReport struct {
 	Configuration *Configuration   `json:"configuration" cbor:"2,keyasint,omitempty,omitzero"`
 	DeviceID      string           `json:"deviceId,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
 	Timestamp     time.Time        `json:"timestamp,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
+
+	// Set is the applied service set. Configuration (key 2) is still filled
+	// with the legacy single-service form when the set is expressible in it,
+	// otherwise nil.
+	Set *ServiceSet `json:"set,omitempty" cbor:"5,keyasint,omitempty,omitzero"`
 }
 
 // Configuration represents the complete configuration for a container
@@ -191,11 +206,14 @@ type EdgeWireConfiguration struct {
 // EdgeWireService names a container-loopback endpoint. Host addresses and Unix sockets are not supported.
 type EdgeWireService struct {
 	// Name uniquely identifies the service in workload-forward grants.
-	Name     string `json:"name" bson:"name" cbor:"1,keyasint,omitempty,omitzero"`
+	Name string `json:"name" bson:"name" cbor:"1,keyasint,omitempty,omitzero"`
 	// Protocol is tcp or udp.
 	Protocol string `json:"protocol" bson:"protocol" cbor:"2,keyasint,omitempty,omitzero"`
 	// Port is the container-loopback port, between 1 and 65535.
-	Port     uint16 `json:"port" bson:"port" cbor:"3,keyasint,omitempty,omitzero"`
+	Port uint16 `json:"port" bson:"port" cbor:"3,keyasint,omitempty,omitzero"`
+	// Service names the service of a multi-service set that listens on Port.
+	// Required when the set has more than one service; empty otherwise.
+	Service string `json:"service,omitempty" bson:"service,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
 }
 
 // AuthConfig contains authorization information for connecting to a Registry
@@ -217,8 +235,13 @@ type AWSAuthConfig struct {
 }
 
 type Port struct {
+	// Port is the container port. It is an int16 for wire compatibility:
+	// values above 32767 are carried bit-preserving, so read it as
+	// uint16(Port) (see EffectivePort).
 	Port     int16  `json:"port" cbor:"1,keyasint,omitempty,omitzero"`
 	Protocol string `json:"protocol" cbor:"2,keyasint,omitempty,omitzero"`
+	// HostPort is the published host port. 0 means the same as Port.
+	HostPort uint16 `json:"hostPort,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
 }
 
 // Mount represents a file system mount configuration

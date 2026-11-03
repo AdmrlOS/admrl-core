@@ -511,6 +511,24 @@ type WorkloadRuntime struct {
 	// ParkedVersion is the version of the configuration parked behind the
 	// hold, 0 when none is parked.
 	ParkedVersion int `json:"parkedVersion,omitempty" cbor:"13,keyasint,omitempty"`
+	// Services is the per-service runtime detail of a multi-service set, in
+	// dependency order. The singular fields above describe the first service
+	// for readers that predate Services. Nil on single-service agents.
+	Services []ServiceRuntime `json:"services,omitempty" cbor:"14,keyasint,omitempty"`
+}
+
+// ServiceRuntime is container-runtime detail for one service of a set.
+type ServiceRuntime struct {
+	Name         string `json:"name" cbor:"1,keyasint,omitempty"`
+	ContainerID  string `json:"containerId,omitempty" cbor:"2,keyasint,omitempty"`
+	PID          int    `json:"pid" cbor:"3,keyasint,omitempty"`
+	ExitCode     *int   `json:"exitCode,omitempty" cbor:"4,keyasint,omitempty"`
+	OOMKilled    bool   `json:"oomKilled" cbor:"5,keyasint,omitempty"`
+	ImageDigest  string `json:"imageDigest,omitempty" cbor:"6,keyasint,omitempty"`
+	CrunState    string `json:"crunState,omitempty" cbor:"7,keyasint,omitempty"` // created|running|stopped
+	FailureCount int    `json:"failureCount" cbor:"8,keyasint,omitempty"`
+	// IP is the service's address on the set network; empty in host mode.
+	IP string `json:"ip,omitempty" cbor:"9,keyasint,omitempty"`
 }
 
 // DevSession describes the developer session that currently holds the device.
@@ -524,6 +542,9 @@ type DevSession struct {
 	// Image is the session image override, empty when the configuration's
 	// image is kept.
 	Image string `json:"image,omitempty" cbor:"5,keyasint,omitempty"`
+	// Service is the service of a multi-service set the session works on;
+	// empty for a single-service workload. The other services keep running.
+	Service string `json:"service,omitempty" cbor:"6,keyasint,omitempty"`
 }
 
 // LocalOverride describes a device-side override merged over the backend

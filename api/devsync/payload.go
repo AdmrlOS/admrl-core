@@ -53,6 +53,9 @@ type Hello struct {
 	MaxLifeSeconds int          `json:"max_life_s,omitempty" cbor:"5,keyasint,omitempty"`
 	Restart        string       `json:"restart,omitempty" cbor:"6,keyasint,omitempty"` // see ParseRestart
 	Image          string       `json:"image,omitempty" cbor:"7,keyasint,omitempty"`
+	// Service selects the service of a multi-service set; empty for a
+	// single-service workload.
+	Service string `json:"service,omitempty" cbor:"8,keyasint,omitempty"`
 }
 
 // HelloMount is one requested mount. Dest is an absolute container path in

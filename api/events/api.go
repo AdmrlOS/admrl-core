@@ -53,3 +53,13 @@ func DecodeDeviceEvents(data []byte) (*DeviceEvents, error) {
 	}
 	return &events, nil
 }
+
+// Workload set events for multi-service sets, emitted as TelemetryEventData.Event.
+const (
+	// WorkloadSetReady: every service that should run is running (and healthy
+	// where it has a healthcheck).
+	WorkloadSetReady TelemetryEvent = "WorkloadSetReady"
+	// WorkloadSetDegraded: a service is down without restart backoff and
+	// nothing is crashing.
+	WorkloadSetDegraded TelemetryEvent = "WorkloadSetDegraded"
+)
