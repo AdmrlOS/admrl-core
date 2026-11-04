@@ -129,7 +129,7 @@ func TestServiceSetValidateErrors(t *testing.T) {
 		{"dep twice", func(s *ServiceSet) {
 			svc(s, "web").DependsOn = append(svc(s, "web").DependsOn, Dependency{Service: "db"})
 		}, "listed twice"},
-		{"dep bad condition", func(s *ServiceSet) { svc(s, "web").DependsOn[0].Condition = "service_completed_successfully" }, "unknown condition"},
+		{"dep bad condition", func(s *ServiceSet) { svc(s, "web").DependsOn[0].Condition = "service_ready" }, "unknown condition"},
 		{"healthy needs healthcheck", func(s *ServiceSet) { svc(s, "db").Healthcheck = nil }, "requires a healthcheck"},
 		{"self dependency", func(s *ServiceSet) { svc(s, "web").DependsOn = []Dependency{{Service: "web"}} }, "cycle"},
 		{"two-cycle", func(s *ServiceSet) { svc(s, "db").DependsOn = []Dependency{{Service: "web"}} }, "cycle"},

@@ -51,6 +51,11 @@ type PullRequest struct {
 	AgentVersion    string `json:"agentVersion,omitempty" cbor:"4,keyasint,omitempty"`
 	// BootID lets the backend correlate the pull with a reboot.
 	BootID string `json:"bootId,omitempty" cbor:"5,keyasint,omitempty"`
+	// Features lists the optional agent capabilities this agent implements
+	// (Feature* constants, sorted, see NormalizeFeatures). A protocol >= 2
+	// agent without it is the baseline: no features. Old backends ignore
+	// the key.
+	Features []string `json:"features,omitempty" cbor:"6,keyasint,omitempty"`
 }
 
 // PullReply is the answer. Exactly one of Unchanged, Bundle or Error is
