@@ -53,6 +53,58 @@ const (
 	DefaultConfigMode        = 0o444
 	// ConfigNamePattern is the grammar of ConfigFile.Name.
 	ConfigNamePattern = `^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`
+	// ConfigDigestPattern is the grammar of ConfigFile.SHA256 when set.
+	ConfigDigestPattern = `^[0-9a-f]{64}$`
+)
+
+// Label limits. Labels become OCI annotations on the device, so a key under
+// a runtime-owned prefix could change runtime behaviour (crun reads
+// run.oci.*, for example run.oci.hooks.stdout names a host file).
+const (
+	MaxLabels          = 64
+	MaxLabelKeyBytes   = 128
+	MaxLabelValueBytes = 1024
+)
+
+// ReservedLabelPrefixes are the label key prefixes a service may not use:
+// OCI runtimes, kubelet/CRI, containerd, systemd, CRIU and wasm handlers
+// interpret annotations under them. Matched case-insensitively.
+func ReservedLabelPrefixes() []string {
+	return []string{
+		"io.containerd.", "io.kubernetes.", "module.wasm.", "org.criu.",
+		"org.opencontainers.", "org.systemd.", "run.oci.",
+	}
+}
+
+// ValidateLabel checks one label key and value: non-empty key, size limits
+// and no reserved prefix.
+func ValidateLabel(key, value string) error {
+	if key == "" {
+		return errors.New("empty key")
+	}
+	if len(key) > MaxLabelKeyBytes {
+		return fmt.Errorf("key %.32q...: %d bytes exceeds the %d byte limit", key, len(key), MaxLabelKeyBytes)
+	}
+	if len(value) > MaxLabelValueBytes {
+		return fmt.Errorf("%q: value of %d bytes exceeds the %d byte limit", key, len(value), MaxLabelValueBytes)
+	}
+	lk := strings.ToLower(key)
+	for _, p := range ReservedLabelPrefixes() {
+		if strings.HasPrefix(lk, p) {
+			return fmt.Errorf("%q: prefix %s is reserved for the container runtime", key, p)
+		}
+	}
+	return nil
+}
+
+// forbiddenStopSignals cannot stop a process gracefully (SIGKILL is the
+// escalation itself, SIGSTOP suspends, SIGCHLD is ignored by default).
+var forbiddenStopSignals = map[string]bool{"SIGKILL": true, "SIGSTOP": true, "SIGCHLD": true}
+
+// Healthcheck upper bounds.
+const (
+	MaxHealthcheckDurationSeconds = 3600
+	MaxHealthcheckRetries         = 100
 )
 
 // Host access kinds (HostAccessUse.Kind), gated by the fleet security policy
@@ -171,7 +223,8 @@ func (u HostAccessUse) String() string {
 }
 
 var (
-	configNameRe = regexp.MustCompile(ConfigNamePattern)
+	configNameRe   = regexp.MustCompile(ConfigNamePattern)
+	configDigestRe = regexp.MustCompile(ConfigDigestPattern)
 	// RFC 1123 label, case-insensitive.
 	labelRe = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`)
 	// uid, gid, user and group names.
@@ -351,7 +404,11 @@ func validateConfigFiles(files []ConfigFile) error {
 			return fmt.Errorf("config %q: %d bytes exceeds the %d byte limit", f.Name, len(f.Content), MaxConfigFileBytes)
 		}
 		total += len(f.Content)
-		// A stripped report copy has no content; only check what is there.
+		// The digest format is checked even without content (a stripped
+		// report copy, or an empty file); the match only when there is some.
+		if f.SHA256 != "" && !configDigestRe.MatchString(f.SHA256) {
+			return fmt.Errorf("config %q: sha256 must be 64 lowercase hex characters", f.Name)
+		}
 		if len(f.Content) > 0 && f.SHA256 != "" && f.SHA256 != ConfigSHA256(f.Content) {
 			return fmt.Errorf("config %q: sha256 does not match the content", f.Name)
 		}
@@ -488,9 +545,12 @@ func (s ServiceSet) validateComposeFields(svc *Service) error {
 			}
 		}
 	}
-	for k := range svc.Labels {
-		if k == "" {
-			return errors.New("labels: empty key")
+	if len(svc.Labels) > MaxLabels {
+		return fmt.Errorf("labels: %d labels exceeds the limit of %d", len(svc.Labels), MaxLabels)
+	}
+	for _, k := range sortedKeys(svc.Labels) {
+		if err := ValidateLabel(k, svc.Labels[k]); err != nil {
+			return fmt.Errorf("labels: %w", err)
 		}
 	}
 	if svc.RestartMaxAttempts < 0 {
@@ -559,6 +619,9 @@ func (s ServiceSet) validateComposeFields(svc *Service) error {
 	if svc.StopSignal != "" {
 		if n, err := NormalizeSignal(svc.StopSignal); err != nil || n != svc.StopSignal {
 			return fmt.Errorf("stopSignal: %q must be a signal name like %s", svc.StopSignal, DefaultStopSignal)
+		}
+		if forbiddenStopSignals[svc.StopSignal] {
+			return fmt.Errorf("stopSignal: %s cannot stop a service gracefully", svc.StopSignal)
 		}
 	}
 	if svc.StopGraceSeconds < 0 || svc.StopGraceSeconds > MaxStopGraceSeconds {

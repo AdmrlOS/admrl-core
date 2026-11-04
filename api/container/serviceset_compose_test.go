@@ -118,6 +118,22 @@ func TestComposeSetValidateErrors(t *testing.T) {
 		{"dns search", func(s *ServiceSet) { b(s).DNS.Search = []string{"-x"} }, "dns.search[0]"},
 		{"dns option space", func(s *ServiceSet) { b(s).DNS.Options = []string{"a b"} }, "dns.options[0]"},
 		{"label empty key", func(s *ServiceSet) { b(s).Labels = map[string]string{"": "x"} }, "labels"},
+		{"label run.oci", func(s *ServiceSet) { b(s).Labels = map[string]string{"run.oci.hooks.stdout": "/etc/shadow"} }, "reserved"},
+		{"label run.oci upper", func(s *ServiceSet) { b(s).Labels = map[string]string{"RUN.OCI.keep_original_groups": "1"} }, "reserved"},
+		{"label io.kubernetes", func(s *ServiceSet) { b(s).Labels = map[string]string{"io.kubernetes.cri.sandbox-id": "x"} }, "reserved"},
+		{"label org.opencontainers", func(s *ServiceSet) { b(s).Labels = map[string]string{"org.opencontainers.image.title": "x"} }, "reserved"},
+		{"label org.systemd", func(s *ServiceSet) { b(s).Labels = map[string]string{"org.systemd.property.x": "x"} }, "reserved"},
+		{"label module.wasm", func(s *ServiceSet) { b(s).Labels = map[string]string{"module.wasm.image/variant": "compat"} }, "reserved"},
+		{"label org.criu", func(s *ServiceSet) { b(s).Labels = map[string]string{"org.criu.config": "x"} }, "reserved"},
+		{"label io.containerd", func(s *ServiceSet) { b(s).Labels = map[string]string{"io.containerd.x": "x"} }, "reserved"},
+		{"label key too long", func(s *ServiceSet) { b(s).Labels = map[string]string{strings.Repeat("k", MaxLabelKeyBytes+1): "x"} }, "byte limit"},
+		{"label value too long", func(s *ServiceSet) { b(s).Labels = map[string]string{"k": strings.Repeat("v", MaxLabelValueBytes+1)} }, "byte limit"},
+		{"too many labels", func(s *ServiceSet) {
+			b(s).Labels = map[string]string{}
+			for i := 0; i <= MaxLabels; i++ {
+				b(s).Labels["com.example.l"+strings.Repeat("x", i)] = "v"
+			}
+		}, "exceeds the limit"},
 		{"restart max negative", func(s *ServiceSet) { b(s).RestartMaxAttempts = -1 }, "restartMaxAttempts"},
 		{"restart max with always", func(s *ServiceSet) { b(s).Restart = RestartAlways }, "only valid with restart on-failure"},
 		{"cap unknown", func(s *ServiceSet) { b(s).CapAdd = []string{"CAP_FLY"} }, "capAdd[0]"},
@@ -138,6 +154,23 @@ func TestComposeSetValidateErrors(t *testing.T) {
 		{"shm negative", func(s *ServiceSet) { b(s).ShmSizeBytes = -1 }, "shmSizeBytes"},
 		{"stop signal lower", func(s *ServiceSet) { b(s).StopSignal = "sigint" }, "stopSignal"},
 		{"stop signal unknown", func(s *ServiceSet) { b(s).StopSignal = "SIGFOO" }, "stopSignal"},
+		{"stop signal kill", func(s *ServiceSet) { b(s).StopSignal = "SIGKILL" }, "cannot stop"},
+		{"stop signal stop", func(s *ServiceSet) { b(s).StopSignal = "SIGSTOP" }, "cannot stop"},
+		{"stop signal chld", func(s *ServiceSet) { b(s).StopSignal = "SIGCHLD" }, "cannot stop"},
+		{"stop signal 9", func(s *ServiceSet) { b(s).StopSignal = "9" }, "stopSignal"},
+		{"stop signal 19", func(s *ServiceSet) { b(s).StopSignal = "19" }, "stopSignal"},
+		{"stop signal 17", func(s *ServiceSet) { b(s).StopSignal = "17" }, "stopSignal"},
+		{"health interval too long", func(s *ServiceSet) {
+			b(s).Healthcheck.IntervalSeconds = MaxHealthcheckDurationSeconds + 1
+		}, "at most"},
+		{"health timeout too long", func(s *ServiceSet) {
+			b(s).Healthcheck.IntervalSeconds = MaxHealthcheckDurationSeconds + 5
+			b(s).Healthcheck.TimeoutSeconds = MaxHealthcheckDurationSeconds + 1
+		}, "at most"},
+		{"health start period too long", func(s *ServiceSet) {
+			b(s).Healthcheck.StartPeriodSeconds = MaxHealthcheckDurationSeconds + 1
+		}, "at most"},
+		{"health retries too many", func(s *ServiceSet) { b(s).Healthcheck.Retries = MaxHealthcheckRetries + 1 }, "retries"},
 		{"stop grace too long", func(s *ServiceSet) { b(s).StopGraceSeconds = MaxStopGraceSeconds + 1 }, "stopGraceSeconds"},
 		{"cpus negative", func(s *ServiceSet) { b(s).Resources.MilliCPUs = -1 }, "must not be negative"},
 		{"memlow over memory", func(s *ServiceSet) { b(s).Resources.MemoryLowBytes = 1 << 30 }, "memoryLowBytes"},
@@ -153,6 +186,14 @@ func TestComposeSetValidateErrors(t *testing.T) {
 			}
 		}, "in total"},
 		{"config sha mismatch", func(s *ServiceSet) { s.ConfigFiles[0].SHA256 = ConfigSHA256([]byte("other")) }, "sha256"},
+		{"config sha traversal on empty file", func(s *ServiceSet) { s.ConfigFiles[1].SHA256 = "../../victim-dir/x" }, "64 lowercase hex"},
+		{"config sha upper", func(s *ServiceSet) {
+			s.ConfigFiles[0].SHA256 = strings.ToUpper(ConfigSHA256(s.ConfigFiles[0].Content))
+		}, "64 lowercase hex"},
+		{"config sha short on stripped", func(s *ServiceSet) {
+			s.ConfigFiles[0].Content = nil
+			s.ConfigFiles[0].SHA256 = "abc"
+		}, "64 lowercase hex"},
 		{"config source undefined", func(s *ServiceSet) { b(s).Configs[0].Source = "nope" }, "not defined in configFiles"},
 		{"config target relative", func(s *ServiceSet) { b(s).Configs[0].Target = "etc/x" }, "clean absolute"},
 		{"config target root", func(s *ServiceSet) { b(s).Configs[0].Target = "/" }, "clean absolute"},
@@ -517,5 +558,32 @@ func TestHostAccess(t *testing.T) {
 	}
 	if !IsDangerousCapability("ALL") || IsDangerousCapability("CAP_CHOWN") || !IsDangerousCapability("CAP_SYS_RAWIO") {
 		t.Error("IsDangerousCapability")
+	}
+}
+
+// TestComposeLimitsAccept pins the inclusive edges of the label, stop
+// signal and healthcheck bounds.
+func TestComposeLimitsAccept(t *testing.T) {
+	s := composeSet()
+	svc := &s.Services[0]
+	svc.Labels = map[string]string{}
+	for i := 0; i < MaxLabels-2; i++ {
+		svc.Labels["com.example.l"+strings.Repeat("x", i)] = "v"
+	}
+	svc.Labels[strings.Repeat("k", MaxLabelKeyBytes)] = strings.Repeat("v", MaxLabelValueBytes)
+	svc.Labels["oci.run.not-reserved"] = "x"
+	svc.StopSignal = "SIGQUIT"
+	svc.Healthcheck.IntervalSeconds = MaxHealthcheckDurationSeconds
+	svc.Healthcheck.TimeoutSeconds = MaxHealthcheckDurationSeconds
+	svc.Healthcheck.StartPeriodSeconds = MaxHealthcheckDurationSeconds
+	svc.Healthcheck.Retries = MaxHealthcheckRetries
+	s.ConfigFiles[1].SHA256 = ConfigSHA256(nil)
+	s.FillConfigDigests()
+	if err := s.Validate(); err != nil {
+		t.Fatalf("limits: %v", err)
+	}
+	stripped := s.StripConfigContent()
+	if err := stripped.Validate(); err != nil {
+		t.Fatalf("stripped: %v", err)
 	}
 }

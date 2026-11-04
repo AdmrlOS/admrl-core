@@ -520,7 +520,8 @@ func (s ServiceSet) validateService(svc *Service, byName map[string]*Service) er
 	return s.validateComposeFields(svc)
 }
 
-// Validate checks the probe form, interval floor and timeout ceiling.
+// Validate checks the probe form, the interval floor, the timeout ceiling
+// and the upper bounds (MaxHealthcheckDurationSeconds, MaxHealthcheckRetries).
 func (h Healthcheck) Validate() error {
 	if len(h.Test) == 0 {
 		return errors.New("test: required")
@@ -545,6 +546,12 @@ func (h Healthcheck) Validate() error {
 	}
 	if timeout > interval {
 		return fmt.Errorf("timeoutSeconds: %d exceeds intervalSeconds %d", timeout, interval)
+	}
+	if interval > MaxHealthcheckDurationSeconds || h.StartPeriodSeconds > MaxHealthcheckDurationSeconds {
+		return fmt.Errorf("intervalSeconds and startPeriodSeconds must be at most %d", MaxHealthcheckDurationSeconds)
+	}
+	if h.Retries > MaxHealthcheckRetries {
+		return fmt.Errorf("retries: %d exceeds the maximum %d", h.Retries, MaxHealthcheckRetries)
 	}
 	switch h.OnUnhealthy {
 	case "", OnUnhealthyRestart, OnUnhealthyNone:
