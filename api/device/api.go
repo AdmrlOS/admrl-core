@@ -426,6 +426,16 @@ type RecoveryKeyMessage struct {
 	RecoveryKey string `json:"recovery_key" cbor:"1,keyasint"`
 }
 
+// RemoteUnlockSecretMessage registers the device's remote-unlock secret with
+// the backend on backend.<id>.remote_unlock_secret (request/reply, reply
+// "ok"). The device keeps a random secret on its unencrypted system
+// partition, readable before the encrypted volume is open, and presents it to
+// /device-auth/v2/remote-unlock as "unlock_secret". Only its SHA-256 (lower
+// hex) leaves the device here. Re-sending replaces the stored hash.
+type RemoteUnlockSecretMessage struct {
+	SecretSHA256 string `json:"secret_sha256" cbor:"1,keyasint"`
+}
+
 // DeviceWipedMessage is emitted by a device to inform the backend of a local wipe/reset event.
 type DeviceWipedMessage struct {
 	DeviceID  string `json:"device_id" cbor:"1,keyasint"`
