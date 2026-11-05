@@ -218,6 +218,10 @@ type Service struct {
 	Requires []string `json:"requires,omitempty" cbor:"38,keyasint,omitempty,omitzero"`
 	// Configs mount set-level ConfigFiles read-only into this service.
 	Configs []ConfigMount `json:"configs,omitempty" cbor:"39,keyasint,omitempty,omitzero"`
+	// Systemd runs the image's systemd as PID 1 (a captured OS, see
+	// device onboard): tmpfs /run and /tmp, a delegated cgroup namespace
+	// and SIGRTMIN+3 as the default stop signal. Needs a writable root.
+	Systemd bool `json:"systemd,omitempty" cbor:"40,keyasint,omitempty,omitzero"`
 }
 
 // VolumeMount attaches a set-level named volume to a service.
@@ -455,6 +459,12 @@ func (s ServiceSet) validateService(svc *Service, byName map[string]*Service) er
 	case "", RestartAlways, RestartOnFailure, RestartNo:
 	default:
 		return fmt.Errorf("restart: unknown value %q (always, on-failure or no)", svc.Restart)
+	}
+	if svc.Systemd && svc.ReadOnlyRoot {
+		return errors.New("systemd: needs a writable root (readOnlyRoot is set)")
+	}
+	if svc.Systemd && svc.Init {
+		return errors.New("systemd: runs as PID 1 itself and cannot be combined with init")
 	}
 
 	for i, p := range svc.Ports {

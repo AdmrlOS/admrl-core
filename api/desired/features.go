@@ -35,6 +35,7 @@ const (
 	FeatureDepsHealthy        = "deps.healthy"        // DependsOn service_healthy
 	FeatureDepsCompleted      = "deps.completed"      // DependsOn service_completed_successfully
 	FeatureConfigs            = "configs"             // Configs (amended D6)
+	FeatureSystemd            = "systemd"             // Systemd (device onboard)
 )
 
 // FeatureNamePattern is the grammar of a feature name.
@@ -50,7 +51,7 @@ func KnownFeatures() []string {
 		FeatureInit, FeatureLabels, FeatureLimitsCPU, FeatureLimitsMemLow, FeatureLimitsPids,
 		FeatureLimitsShm, FeatureLimitsSysctls, FeatureLimitsUlimits, FeatureNetDNS, FeatureNetNames,
 		FeatureProcessArgs, FeatureProcessUser, FeatureRestartMax, FeatureSecurityCaps,
-		FeatureSecurityPrivileged, FeatureStop,
+		FeatureSecurityPrivileged, FeatureStop, FeatureSystemd,
 	}
 }
 
@@ -127,6 +128,7 @@ func ServiceFeatures(svc container.Service) []string {
 		add(d.Condition == container.DependencyCompleted, FeatureDepsCompleted)
 	}
 	add(len(svc.Configs) > 0, FeatureConfigs)
+	add(svc.Systemd, FeatureSystemd)
 	return sortedSet(set)
 }
 
