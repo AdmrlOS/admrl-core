@@ -65,6 +65,27 @@ type Specification struct {
 	// partitions. Mount state and usage live in state.storage; the active and
 	// known-good slot in state.boot. Empty on agents that predate it.
 	Partitions []Partition `json:"partitions,omitempty" cbor:"19,keyasint,omitempty"`
+	// DeviceTree is the device tree the kernel booted with (nil on x86).
+	DeviceTree *DeviceTree `json:"deviceTree,omitempty" cbor:"20,keyasint,omitempty"`
+	// Board is the provisioned or assigned board (nil when unassigned).
+	Board *BoardAssignment `json:"board,omitempty" cbor:"21,keyasint,omitempty"`
+}
+
+// DeviceTree identifies the device tree the kernel booted with. Nil on non-DT systems (x86) and on agents that predate it.
+type DeviceTree struct {
+	Model         string   `json:"model,omitempty" cbor:"1,keyasint,omitempty"`
+	Compatible    []string `json:"compatible,omitempty" cbor:"2,keyasint,omitempty"`
+	SHA256        string   `json:"sha256,omitempty" cbor:"3,keyasint,omitempty"`        // hex sha256 of /sys/firmware/fdt
+	BoardID       string   `json:"boardId,omitempty" cbor:"4,keyasint,omitempty"`       // root property admiral,board-id
+	BoardRevision uint32   `json:"boardRevision,omitempty" cbor:"5,keyasint,omitempty"` // root property admiral,board-revision (u32 BE)
+	BaseRelease   string   `json:"baseRelease,omitempty" cbor:"6,keyasint,omitempty"`   // root property admiral,base-release
+}
+
+// BoardAssignment is the board the device was provisioned or assigned as, from /app/board.json. Nil when the file is absent.
+type BoardAssignment struct {
+	BoardID  string `json:"boardId" cbor:"1,keyasint,omitempty"`
+	Revision uint32 `json:"revision,omitempty" cbor:"2,keyasint,omitempty"`
+	Source   string `json:"source,omitempty" cbor:"3,keyasint,omitempty"` // provisioning | staff | migration
 }
 
 // Partition is one partition of the boot disk.

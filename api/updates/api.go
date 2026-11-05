@@ -40,6 +40,11 @@ type SystemHeader struct {
 	HardwareRev  string `json:"hardware_rev,omitempty" cbor:"5,keyasint,omitempty"`
 	Target       string `json:"target,omitempty" cbor:"6,keyasint,omitempty"`
 	TargetAware  bool   `json:"target_aware,omitempty" cbor:"7,keyasint,omitempty"`
+	// BoardID/BoardRevision are the effective board: the booted device tree's
+	// admiral,board-id/revision, else /app/board.json, else empty. Board
+	// above (DT model / DMI) is unchanged.
+	BoardID       string `json:"board_id,omitempty" cbor:"8,keyasint,omitempty"`
+	BoardRevision uint32 `json:"board_revision,omitempty" cbor:"9,keyasint,omitempty"`
 }
 
 type SystemState struct {
