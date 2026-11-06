@@ -101,3 +101,55 @@ func TestDeviceTreeBoardLegacyEncodingUnchanged(t *testing.T) {
 		t.Fatalf("%v %+v", err, old)
 	}
 }
+
+// legacyBoardAssignment is BoardAssignment before Compatible (keys 1-3).
+type legacyBoardAssignment struct {
+	BoardID  string `json:"boardId" cbor:"1,keyasint,omitempty"`
+	Revision uint32 `json:"revision,omitempty" cbor:"2,keyasint,omitempty"`
+	Source   string `json:"source,omitempty" cbor:"3,keyasint,omitempty"`
+}
+
+func TestBoardAssignmentCompatible(t *testing.T) {
+	want := BoardAssignment{BoardID: "seeed-j4012", Revision: 1, Source: "staff", Compatible: "seeed,j4012"}
+	j, err := json.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(j) != `{"boardId":"seeed-j4012","revision":1,"source":"staff","compatible":"seeed,j4012"}` {
+		t.Fatalf("json %s", j)
+	}
+	var jg BoardAssignment
+	if err := json.Unmarshal(j, &jg); err != nil || jg != want {
+		t.Fatalf("%v %+v", err, jg)
+	}
+	c, err := cbor.Marshal(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys map[int]cbor.RawMessage
+	if err := cbor.Unmarshal(c, &keys); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := keys[4]; !ok || len(keys) != 4 {
+		t.Fatalf("keys %v", keys)
+	}
+	var cg BoardAssignment
+	if err := cbor.Unmarshal(c, &cg); err != nil || cg != want {
+		t.Fatalf("%v %+v", err, cg)
+	}
+	var old legacyBoardAssignment
+	if err := cbor.Unmarshal(c, &old); err != nil || old.BoardID != "seeed-j4012" || old.Revision != 1 || old.Source != "staff" {
+		t.Fatalf("%v %+v", err, old)
+	}
+	// Compatible empty: byte-identical to the old shape.
+	lc, _ := cbor.Marshal(legacyBoardAssignment{BoardID: "x", Revision: 2, Source: "provisioning"})
+	nc, _ := cbor.Marshal(BoardAssignment{BoardID: "x", Revision: 2, Source: "provisioning"})
+	if !bytes.Equal(lc, nc) {
+		t.Fatalf("cbor drift: %x vs %x", lc, nc)
+	}
+	lj, _ := json.Marshal(legacyBoardAssignment{BoardID: "x", Revision: 2, Source: "provisioning"})
+	nj, _ := json.Marshal(BoardAssignment{BoardID: "x", Revision: 2, Source: "provisioning"})
+	if !bytes.Equal(lj, nj) {
+		t.Fatalf("json drift: %s vs %s", lj, nj)
+	}
+}

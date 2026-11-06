@@ -82,10 +82,15 @@ type DeviceTree struct {
 }
 
 // BoardAssignment is the board the device was provisioned or assigned as, from /app/board.json. Nil when the file is absent.
+// Revision 0 means follow the board's current revision.
 type BoardAssignment struct {
 	BoardID  string `json:"boardId" cbor:"1,keyasint,omitempty"`
 	Revision uint32 `json:"revision,omitempty" cbor:"2,keyasint,omitempty"`
 	Source   string `json:"source,omitempty" cbor:"3,keyasint,omitempty"` // provisioning | staff | migration
+	// Compatible is set only in the desired direction (desired.SystemSpec.Board):
+	// a root compatible string the booted device tree must list, else the
+	// device refuses the assignment. Empty in device reports.
+	Compatible string `json:"compatible,omitempty" cbor:"4,keyasint,omitempty"`
 }
 
 // Partition is one partition of the boot disk.

@@ -184,6 +184,9 @@ type SystemSpec struct {
 	SSH *SSHAccess `json:"ssh,omitempty" cbor:"8,keyasint,omitempty"`
 	// USB is the USB allow policy; nil means "leave as is".
 	USB *USBPolicy `json:"usb,omitempty" cbor:"9,keyasint,omitempty"`
+	// Board is the board assignment the device must hold in /app/board.json.
+	// Nil leaves it as is. Key 6 is the retired Timezone: never reuse it.
+	Board *device.BoardAssignment `json:"board,omitempty" cbor:"10,keyasint,omitempty"`
 }
 
 // UpdatesSpec pins or channels OS updates.
