@@ -1,0 +1,10 @@
+admiral-board/v2
+board=seeed-j4012
+revision=1
+target=nvidia-tegra234
+version=1.2.3
+base_release=base-1.2.0-ci-123-1-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+dtb=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+dtb_size=1234
+boot_sig=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
+boot_sig_size=310

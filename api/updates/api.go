@@ -3,6 +3,7 @@ package updates
 import (
 	"errors"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 	"unicode"
@@ -159,12 +160,18 @@ type UpdateOperation struct {
 // BoardFile is the fixed slot path of the board-supplied device tree.
 const BoardFile = "board.dtb"
 
+// BoardBootSignatureFile is the fixed slot path of the detached DTB signature.
+const BoardBootSignatureFile = "board.dtb.sig"
+
+// MaxBoardBootSignatureSize matches BSP board_statement.py's 65536-byte bound.
+const MaxBoardBootSignatureSize = 65536
+
 // MaxBoardDTBSize is the largest accepted board.dtb, in bytes.
 const MaxBoardDTBSize = 4 << 20
 
 // BoardArtifact is one signed DTB for (board, revision, base build). Signature
-// is Ed25519 over BoardStatement(...) by KeyID: a release signing key (Admiral
-// boards, CI) or a board signer key (custom boards, later).
+// is Ed25519 over Statement() by KeyID: a release signing key (Admiral boards,
+// CI) or a board signer key (custom boards, later).
 type BoardArtifact struct {
 	BoardID     string `json:"board_id" cbor:"1,keyasint" bson:"board_id"`
 	Revision    uint32 `json:"revision" cbor:"2,keyasint" bson:"revision"`
@@ -176,6 +183,19 @@ type BoardArtifact struct {
 	Size        int64  `json:"size" cbor:"8,keyasint" bson:"size"`
 	KeyID       string `json:"key_id" cbor:"9,keyasint" bson:"key_id"`
 	Signature   []byte `json:"signature" cbor:"10,keyasint" bson:"signature"`
+	// BootSignature selects v2, binding the detached boot signature's hash/size.
+	// Nil preserves v1. URLs and KeyID are not part of either signed statement.
+	BootSignature *BoardBootSignature `json:"boot_signature,omitempty" cbor:"11,keyasint,omitempty" bson:"boot_signature,omitempty"`
+}
+
+// BoardBootSignature describes binary OpenPGP RSA/SHA256 over the exact final
+// padded DTB bytes. It is not the artifact's Ed25519 signature. Consumers must
+// verify it against an independently admitted boot anchor, never a payload key.
+// The output path is BoardBootSignatureFile; callers cannot choose a filename.
+type BoardBootSignature struct {
+	URL    string `json:"url" cbor:"1,keyasint" bson:"url"`
+	SHA256 string `json:"sha256" cbor:"2,keyasint" bson:"sha256"`
+	Size   int64  `json:"size" cbor:"3,keyasint" bson:"size"`
 }
 
 // BoardStatement is the exact byte string a BoardArtifact signature covers.
@@ -184,8 +204,18 @@ func BoardStatement(boardID string, revision uint32, baseTarget, baseVersion, ba
 		boardID, revision, baseTarget, baseVersion, baseRelease, dtbSHA256, dtbSize))
 }
 
-// Statement is BoardStatement over the artifact's own fields.
+// BoardStatementV2 is the v2 statement binding both the DTB and its boot signature.
+// Like BoardStatement it only renders bytes; Validate must precede verification.
+func BoardStatementV2(boardID string, revision uint32, baseTarget, baseVersion, baseRelease, dtbSHA256 string, dtbSize int64, bootSignatureSHA256 string, bootSignatureSize int64) []byte {
+	return []byte(fmt.Sprintf("admiral-board/v2\nboard=%s\nrevision=%d\ntarget=%s\nversion=%s\nbase_release=%s\ndtb=%s\ndtb_size=%d\nboot_sig=%s\nboot_sig_size=%d\n",
+		boardID, revision, baseTarget, baseVersion, baseRelease, dtbSHA256, dtbSize, bootSignatureSHA256, bootSignatureSize))
+}
+
+// Statement selects v2 when BootSignature is present, otherwise exact legacy v1.
 func (a *BoardArtifact) Statement() []byte {
+	if b := a.BootSignature; b != nil {
+		return BoardStatementV2(a.BoardID, a.Revision, a.BaseTarget, a.BaseVersion, a.BaseRelease, a.SHA256, a.Size, b.SHA256, b.Size)
+	}
 	return BoardStatement(a.BoardID, a.Revision, a.BaseTarget, a.BaseVersion, a.BaseRelease, a.SHA256, a.Size)
 }
 
@@ -245,9 +275,47 @@ func plainToken(s string) bool {
 
 func badField(name string) error { return fmt.Errorf("%w: %s", errBadField, name) }
 
+// boardStatementToken matches the BSP's printable ASCII token grammar. Keep the
+// legacy plainToken path unchanged for v1 artifacts and migration grants.
+func boardStatementToken(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '!' || s[i] > '~' || s[i] == '=' {
+			return false
+		}
+	}
+	return true
+}
+
+// boardDeliveryURL permits presigned queries and noncanonical delivery paths.
+// Backend ingest must separately enforce its canonical content-addressed URL.
+func boardDeliveryURL(s string) bool {
+	u, err := url.Parse(s)
+	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.Fragment == "" && !strings.Contains(s, "#")
+}
+
+// Validate checks the downloadable descriptor's shape, not GPG authentication.
+func (b *BoardBootSignature) Validate() error {
+	switch {
+	case b == nil:
+		return badField("boot_signature")
+	case !boardDeliveryURL(b.URL):
+		return badField("boot_signature.url")
+	case !lowerHex64.MatchString(b.SHA256):
+		return badField("boot_signature.sha256")
+	case b.Size <= 0 || b.Size > MaxBoardBootSignatureSize:
+		return badField("boot_signature.size")
+	}
+	return nil
+}
+
 // Validate checks the artifact's shape; it does not verify the signature.
 func (a *BoardArtifact) Validate() error {
 	switch {
+	case a == nil:
+		return badField("board_artifact")
 	case !ValidBoardID(a.BoardID):
 		return badField("board_id")
 	case a.Revision == 0:
@@ -266,6 +334,19 @@ func (a *BoardArtifact) Validate() error {
 		return badField("signature")
 	case a.KeyID == "":
 		return badField("key_id")
+	}
+	if a.BootSignature != nil {
+		for _, field := range []struct{ name, value string }{
+			{"base_target", a.BaseTarget}, {"base_version", a.BaseVersion}, {"base_release", a.BaseRelease},
+		} {
+			if !boardStatementToken(field.value) {
+				return badField(field.name)
+			}
+		}
+		if !boardDeliveryURL(a.URL) {
+			return badField("url")
+		}
+		return a.BootSignature.Validate()
 	}
 	return nil
 }
