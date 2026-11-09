@@ -75,7 +75,9 @@ type SystemState struct {
 
 	// BoardDTBSHA256 is the sha256 of board.dtb the booted slot was installed
 	// with (slot-identity.txt); empty on slots installed without one.
-	BoardDTBSHA256 string `json:"board_dtb_sha256,omitempty" cbor:"7,keyasint,omitempty"`
+	BoardDTBSHA256  string         `json:"board_dtb_sha256,omitempty" cbor:"7,keyasint,omitempty"`
+	BoardDispatch   *BoardDispatch `json:"board_dispatch,omitempty" cbor:"8,keyasint,omitempty"`
+	BoardActiveSlot string         `json:"board_active_slot,omitempty" cbor:"9,keyasint,omitempty"`
 }
 
 type UpdateManifest struct {
@@ -154,7 +156,8 @@ type UpdateOperation struct {
 
 	// Board is the signed device tree for this device's board, installed
 	// beside Files as BoardFile. rootfs component only.
-	Board *BoardArtifact `json:"board,omitempty" cbor:"12,keyasint,omitempty"`
+	Board         *BoardArtifact `json:"board,omitempty" cbor:"12,keyasint,omitempty"`
+	BoardDispatch *BoardDispatch `json:"board_dispatch,omitempty" cbor:"13,keyasint,omitempty"`
 }
 
 // BoardFile is the fixed slot path of the board-supplied device tree.
@@ -186,6 +189,7 @@ type BoardArtifact struct {
 	// BootSignature selects v2, binding the detached boot signature's hash/size.
 	// Nil preserves v1. URLs and KeyID are not part of either signed statement.
 	BootSignature *BoardBootSignature `json:"boot_signature,omitempty" cbor:"11,keyasint,omitempty" bson:"boot_signature,omitempty"`
+	Dispatch      *BoardDispatchTuple `json:"dispatch,omitempty" cbor:"12,keyasint,omitempty" bson:"dispatch,omitempty"`
 }
 
 // BoardBootSignature describes binary OpenPGP RSA/SHA256 over the exact final
