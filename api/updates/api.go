@@ -156,8 +156,9 @@ type UpdateOperation struct {
 
 	// Board is the signed device tree for this device's board, installed
 	// beside Files as BoardFile. rootfs component only.
-	Board         *BoardArtifact `json:"board,omitempty" cbor:"12,keyasint,omitempty"`
-	BoardDispatch *BoardDispatch `json:"board_dispatch,omitempty" cbor:"13,keyasint,omitempty"`
+	Board              *BoardArtifact      `json:"board,omitempty" cbor:"12,keyasint,omitempty"`
+	BoardDispatch      *BoardDispatch      `json:"board_dispatch,omitempty" cbor:"13,keyasint,omitempty"`
+	HistoricalOriginal *HistoricalOriginal `json:"historical_original,omitempty" cbor:"14,keyasint,omitempty"`
 }
 
 // BoardFile is the fixed slot path of the board-supplied device tree.
