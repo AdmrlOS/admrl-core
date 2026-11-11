@@ -40,6 +40,14 @@ const (
 	ConditionExit = "DeviceExit"
 	// BootReasonExit is the boot-reason kind for the reboot into exit mode.
 	BootReasonExit = "device_exit"
+
+	// ConditionWorkloadVolumeReformatted is the DeviceState condition that
+	// is True for the boot that reformatted the workload volume; Reason
+	// says why (ReasonExitAbort after an aborted exit damaged it).
+	ConditionWorkloadVolumeReformatted = "WorkloadVolumeReformatted"
+	// ReasonExitAbort: staging of an aborted exit overwrote allocated
+	// chunks of the workload volume (or that could not be ruled out).
+	ReasonExitAbort = "device_exit_abort"
 )
 
 // Request ops.
@@ -49,6 +57,9 @@ const (
 	OpAbort   = "abort"
 	OpRetry   = "retry"
 	OpStatus  = "status"
+	// OpPlan is the read-only restore plan (volume inventory, sizes,
+	// problems). Valid in idle and aborted.
+	OpPlan = "plan"
 )
 
 // Phases (State.Phase). The device is the authority; the backend mirrors.
@@ -75,6 +86,8 @@ const (
 	CodeImageTooLarge      = "image_too_large"
 	CodeNotArmed           = "not_armed"
 	CodeInternal           = "internal"
+	// CodeNoKit: restore or plan on a device that has no onboard kit.
+	CodeNoKit = "no_kit"
 )
 
 // Compression values (State.Compression). Detection is by the magic bytes of
@@ -182,18 +195,43 @@ type Request struct {
 	AutoConfirm bool   `cbor:"3,keyasint,omitempty" json:"autoConfirm"`           // arm only (--yes)
 	RequestedBy string `cbor:"4,keyasint,omitempty" json:"requestedBy,omitempty"` // user id or email from the backend principal
 	RequestID   string `cbor:"5,keyasint,omitempty" json:"requestId,omitempty"`   // backend-generated, echoed in State
+	// Restore (arm, plan) restores the OS captured at onboard instead of
+	// writing an image. Exactly one of Image and Restore for arm.
+	Restore *Restore `cbor:"6,keyasint,omitempty" json:"restore,omitempty"`
 }
 
-// Validate checks the op and its op-specific payload: arm requires a valid
-// Image and may set AutoConfirm; every other op carries neither.
+// Validate checks the op and its op-specific payload: arm requires exactly
+// one of a valid Image and a valid Restore and may set AutoConfirm; plan may
+// carry a Restore (a mapping preview) and nothing else; every other op
+// carries none of them.
 func (r Request) Validate() error {
 	switch r.Op {
 	case OpArm:
-		if r.Image == nil {
+		switch {
+		case r.Image != nil && r.Restore != nil:
+			return errors.New("image and restore: exactly one is allowed for arm")
+		case r.Restore != nil:
+			if err := r.Restore.Validate(); err != nil {
+				return fmt.Errorf("restore: %w", err)
+			}
+		case r.Image == nil:
 			return errors.New("image: required for arm")
+		default:
+			if err := r.Image.Validate(); err != nil {
+				return fmt.Errorf("image: %w", err)
+			}
 		}
-		if err := r.Image.Validate(); err != nil {
-			return fmt.Errorf("image: %w", err)
+	case OpPlan:
+		if r.Image != nil {
+			return errors.New("image: not allowed for plan")
+		}
+		if r.AutoConfirm {
+			return errors.New("autoConfirm: not allowed for plan")
+		}
+		if r.Restore != nil {
+			if err := r.Restore.Validate(); err != nil {
+				return fmt.Errorf("restore: %w", err)
+			}
 		}
 	case OpConfirm, OpAbort, OpRetry, OpStatus:
 		if r.Image != nil {
@@ -201,6 +239,9 @@ func (r Request) Validate() error {
 		}
 		if r.AutoConfirm {
 			return fmt.Errorf("autoConfirm: not allowed for %s", r.Op)
+		}
+		if r.Restore != nil {
+			return fmt.Errorf("restore: not allowed for %s", r.Op)
 		}
 	case "":
 		return errors.New("op: required")
@@ -213,6 +254,7 @@ func (r Request) Validate() error {
 // ValidOp reports whether op may be issued while the device is in phase.
 //
 //	arm      idle, aborted
+//	plan     idle, aborted
 //	confirm  staged
 //	abort    armed, staging, verify_failed, staged
 //	retry    verify_failed
@@ -229,7 +271,7 @@ func ValidOp(phase, op string) bool {
 		return false
 	}
 	switch op {
-	case OpArm:
+	case OpArm, OpPlan:
 		return phase == PhaseIdle || phase == PhaseAborted
 	case OpConfirm:
 		return phase == PhaseStaged
@@ -274,6 +316,16 @@ type Preflight struct {
 	TargetDisk        string `cbor:"6,keyasint,omitempty" json:"targetDisk,omitempty"` // e.g. /dev/nvme0n1
 	ImageBytes        int64  `cbor:"7,keyasint,omitempty" json:"imageBytes"`           // compressed, from HEAD Content-Length; 0 = unknown, which is refused
 	ImageAcceptRanges bool   `cbor:"8,keyasint,omitempty" json:"imageAcceptRanges"`
+	// AbortRequiresReformat is true when the region staging would write
+	// (the tail of the disk, inside the main partition) overlaps allocated
+	// filesystem chunks of the workload volume, or the device cannot rule
+	// that out: aborting after staging then reformats the workload volume
+	// on the next normal boot (condition WorkloadVolumeReformatted, reason
+	// device_exit_abort) and the workload redeploys. Optional: older
+	// devices never set it and older readers ignore key 9.
+	AbortRequiresReformat bool `cbor:"9,keyasint,omitempty" json:"abortRequiresReformat,omitempty"`
+	// Restore is the restore plan (plan op and restore arm only).
+	Restore *RestorePlan `cbor:"10,keyasint,omitempty" json:"restore,omitempty"`
 }
 
 // State is the device's exit state, in replies and on SubjectFmtState. The
@@ -313,6 +365,8 @@ type Marker struct {
 	RequestID   string    `json:"requestId"`
 	RequestedBy string    `json:"requestedBy"`
 	RequestedAt time.Time `json:"requestedAt"`
+	// Restore is set for a restore arm (the image fields are then empty).
+	Restore *Restore `json:"restore,omitempty"`
 }
 
 // Progress is /app/exit/progress.json (JSON only), best effort, for resume

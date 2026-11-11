@@ -12,7 +12,7 @@ func TestGPUMetricsRoundTrip(t *testing.T) {
 		Index: 1, Name: "RTX 4060", TemperatureCelsius: 41.5, PowerWatts: 42,
 		PowerLimitWatts: 215, MemoryUsedBytes: 1 << 20, MemoryTotalBytes: 8192 << 20,
 		UtilizationPercent: 7,
-	}}}
+	}, {Index: 2, Name: "ga10b", MemoryTotalBytes: 16 << 30, Integrated: true}}}
 	b, err := json.Marshal(in)
 	if err != nil {
 		t.Fatal(err)

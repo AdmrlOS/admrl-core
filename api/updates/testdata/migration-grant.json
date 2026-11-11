@@ -1,0 +1,15 @@
+{
+  "comment": "TEST KEY ONLY. seed = bytes 0x00..0x1f (admrl-core api/updates/board_test.go). Regenerate: go test ./api/updates -run TestSignedVectors -update",
+  "seed_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "public_key": "A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=",
+  "statement": "admiral-migrate/v1\ndevice=dev-0001\nfrom=orin-nano\nto=nvidia-tegra234\nboard=nvidia-orin-nano-super-devkit\nexpires=1893456000\n",
+  "grant": {
+    "device_id": "dev-0001",
+    "from_target": "orin-nano",
+    "to_target": "nvidia-tegra234",
+    "board_id": "nvidia-orin-nano-super-devkit",
+    "expires": 1893456000,
+    "key_id": "access-test",
+    "signature": "gdcFstyAPgCmqnE3LhdApfusS3v8YAU33LH2SJLcnxZ2RkV1e78hx5bgrsg7DuYqf6e9Yb5wHXw83SM8vT5KBg=="
+  }
+}

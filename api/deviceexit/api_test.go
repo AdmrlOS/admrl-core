@@ -217,6 +217,9 @@ func TestConstantsPinned(t *testing.T) {
 	if ProgressKind != "device_exit" || ConditionExit != "DeviceExit" || BootReasonExit != "device_exit" {
 		t.Fatal("identifiers changed")
 	}
+	if ConditionWorkloadVolumeReformatted != "WorkloadVolumeReformatted" || ReasonExitAbort != "device_exit_abort" {
+		t.Fatal("reformat condition identifiers changed")
+	}
 	if MaxAttempts != 3 || RAMHeadroomBytes != 512<<20 || StageAlignBytes != 1<<20 || MarkerVersion != 1 {
 		t.Fatal("limits changed")
 	}
@@ -261,7 +264,10 @@ func TestCBORKeys(t *testing.T) {
 		{"Image", Image{URL: "u", SHA256: "s", Size: 3}, []int{1, 2, 3}},
 		{"Request", Request{Op: "arm", Image: &Image{URL: "u"}, AutoConfirm: true, RequestedBy: "x", RequestID: "y"}, []int{1, 2, 3, 4, 5}},
 		{"Reply", Reply{OK: true, Code: "c", Message: "m", State: &State{Phase: "idle"}}, []int{1, 2, 3, 4}},
-		{"Preflight", Preflight{MemTotalBytes: 1, RequiredBytes: 1, SlotBytes: 1, DataUsedBytes: 1, DiskBytes: 1, TargetDisk: "d", ImageBytes: 1, ImageAcceptRanges: true}, []int{1, 2, 3, 4, 5, 6, 7, 8}},
+		{"Preflight", Preflight{MemTotalBytes: 1, RequiredBytes: 1, SlotBytes: 1, DataUsedBytes: 1, DiskBytes: 1, TargetDisk: "d", ImageBytes: 1, ImageAcceptRanges: true, AbortRequiresReformat: true}, []int{1, 2, 3, 4, 5, 6, 7, 8, 9}},
+		// Key 9 is optional: false is not encoded, so an old reader sees
+		// exactly the eight keys it knows.
+		{"Preflight without reformat", Preflight{MemTotalBytes: 1, RequiredBytes: 1, SlotBytes: 1, DataUsedBytes: 1, DiskBytes: 1, TargetDisk: "d", ImageBytes: 1, ImageAcceptRanges: true}, []int{1, 2, 3, 4, 5, 6, 7, 8}},
 		{"State", State{
 			Phase: "p", RequestID: "r", URLRedacted: "u", SHA256: "s", AutoConfirm: true, Attempts: 1, Compression: "c",
 			TargetDisk: "d", DiskBytes: 1, StageOffset: 1, CompressedBytes: 1, StagedBytes: 1, DecompressedBytes: 1,

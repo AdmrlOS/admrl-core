@@ -20,8 +20,10 @@ type DeviceMetrics struct {
 	GPUs      []GPUMetrics      `json:"gpus,omitempty" cbor:"12,keyasint,omitempty"`
 }
 
-// GPUMetrics represents telemetry for one discrete GPU. Name is the product
-// name only; UUID and serial are deliberately never reported.
+// GPUMetrics represents telemetry for one GPU. Name is the product name only;
+// UUID and serial are deliberately never reported. Integrated marks a SoC GPU
+// (Jetson nvgpu) that has no dedicated VRAM: MemoryTotalBytes is then the
+// system RAM it shares, and power is not reported (no GPU-only rail).
 type GPUMetrics struct {
 	Index              int     `json:"index" cbor:"1,keyasint,omitzero"`
 	Name               string  `json:"name,omitempty" cbor:"2,keyasint,omitempty"`
@@ -31,6 +33,7 @@ type GPUMetrics struct {
 	MemoryUsedBytes    uint64  `json:"memoryUsedBytes" cbor:"6,keyasint,omitzero"`
 	MemoryTotalBytes   uint64  `json:"memoryTotalBytes" cbor:"7,keyasint,omitzero"`
 	UtilizationPercent float64 `json:"utilizationPercent" cbor:"8,keyasint,omitzero"`
+	Integrated         bool    `json:"integrated,omitempty" cbor:"9,keyasint,omitempty"`
 }
 
 // BatteryMetrics represents device battery status telemetry

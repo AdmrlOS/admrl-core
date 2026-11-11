@@ -51,6 +51,11 @@ type PullRequest struct {
 	AgentVersion    string `json:"agentVersion,omitempty" cbor:"4,keyasint,omitempty"`
 	// BootID lets the backend correlate the pull with a reboot.
 	BootID string `json:"bootId,omitempty" cbor:"5,keyasint,omitempty"`
+	// Features lists the optional agent capabilities this agent implements
+	// (Feature* constants, sorted, see NormalizeFeatures). A protocol >= 2
+	// agent without it is the baseline: no features. Old backends ignore
+	// the key.
+	Features []string `json:"features,omitempty" cbor:"6,keyasint,omitempty"`
 }
 
 // PullReply is the answer. Exactly one of Unchanged, Bundle or Error is
@@ -179,6 +184,9 @@ type SystemSpec struct {
 	SSH *SSHAccess `json:"ssh,omitempty" cbor:"8,keyasint,omitempty"`
 	// USB is the USB allow policy; nil means "leave as is".
 	USB *USBPolicy `json:"usb,omitempty" cbor:"9,keyasint,omitempty"`
+	// Board is the board assignment the device must hold in /app/board.json.
+	// Nil leaves it as is. Key 6 is the retired Timezone: never reuse it.
+	Board *device.BoardAssignment `json:"board,omitempty" cbor:"10,keyasint,omitempty"`
 }
 
 // UpdatesSpec pins or channels OS updates.

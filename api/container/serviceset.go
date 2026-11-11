@@ -43,6 +43,9 @@ const (
 const (
 	DependencyStarted = "service_started"
 	DependencyHealthy = "service_healthy"
+	// DependencyCompleted waits for the target to exit 0. The target must not
+	// be RestartAlways (explicitly or by default).
+	DependencyCompleted = "service_completed_successfully"
 )
 
 // Set network modes (SetNetwork.Mode). Empty means NetworkModeBridge. In host
@@ -137,6 +140,10 @@ type ServiceSet struct {
 	// Configuration.SecretFiles. Services select them with Service.Secrets.
 	SecretFiles []SecretFile           `json:"secretFiles,omitempty" cbor:"11,keyasint,omitempty,omitzero"`
 	EdgeWire    *EdgeWireConfiguration `json:"edgewire,omitempty" cbor:"12,keyasint,omitempty,omitzero"`
+	// ConfigFiles are managed, non-secret config files (compose top-level
+	// configs). Services mount them with Service.Configs. Reports carry
+	// them without Content (StripConfigContent).
+	ConfigFiles []ConfigFile `json:"configFiles,omitempty" cbor:"13,keyasint,omitempty,omitzero"`
 }
 
 // Service is one container of a ServiceSet.
@@ -163,6 +170,58 @@ type Service struct {
 	Interactive   bool `json:"interactive,omitempty" cbor:"14,keyasint,omitempty,omitzero"`
 	ReadOnlyRoot  bool `json:"readOnlyRoot,omitempty" cbor:"15,keyasint,omitempty,omitzero"`
 	EphemeralRoot bool `json:"ephemeralRoot,omitempty" cbor:"16,keyasint,omitempty,omitzero"`
+
+	// Compose round-trip fields (specs/compose-roundtrip.md section 1.1).
+	// Every one of them needs an agent feature (see desired.ServiceFeatures);
+	// agents that predate them ignore the keys, which is why the backend
+	// gates on PullRequest.Features and stamps Requires.
+
+	// Args overrides the image CMD; the image ENTRYPOINT is prepended on the
+	// device. Mutually exclusive with Command (the full argv).
+	Args []string `json:"args,omitempty" cbor:"17,keyasint,omitempty,omitzero"`
+	// User is "uid[:gid]" or "name[:group]", resolved in the rootfs.
+	User     string   `json:"user,omitempty" cbor:"18,keyasint,omitempty,omitzero"`
+	GroupAdd []string `json:"groupAdd,omitempty" cbor:"19,keyasint,omitempty,omitzero"`
+	// WorkingDir is an absolute path; created when missing.
+	WorkingDir string `json:"workingDir,omitempty" cbor:"20,keyasint,omitempty,omitzero"`
+	// ProcessDefaults is ProcessDefaultsRoot (empty, today's behaviour) or
+	// ProcessDefaultsImage (honour the image USER, WORKDIR and STOPSIGNAL).
+	ProcessDefaults string `json:"processDefaults,omitempty" cbor:"21,keyasint,omitempty,omitzero"`
+	// Hostname is the UTS name (an RFC 1123 label); empty = container id.
+	Hostname string `json:"hostname,omitempty" cbor:"22,keyasint,omitempty,omitzero"`
+	// Aliases are extra names for this service in the set hosts file.
+	Aliases    []string    `json:"aliases,omitempty" cbor:"23,keyasint,omitempty,omitzero"`
+	ExtraHosts []ExtraHost `json:"extraHosts,omitempty" cbor:"24,keyasint,omitempty,omitzero"`
+	// DNS gives the service its own resolv.conf (overrides hostResolv).
+	DNS    *DNSConfig        `json:"dns,omitempty" cbor:"25,keyasint,omitempty,omitzero"`
+	Labels map[string]string `json:"labels,omitempty" cbor:"26,keyasint,omitempty,omitzero"`
+	// RestartMaxAttempts bounds consecutive failed restarts; 0 = unlimited.
+	// Only with RestartOnFailure.
+	RestartMaxAttempts int      `json:"restartMaxAttempts,omitempty" cbor:"27,keyasint,omitempty,omitzero"`
+	Privileged         bool     `json:"privileged,omitempty" cbor:"28,keyasint,omitempty,omitzero"`
+	CapAdd             []string `json:"capAdd,omitempty" cbor:"29,keyasint,omitempty,omitzero"`  // CAP_* or CapabilityAll
+	CapDrop            []string `json:"capDrop,omitempty" cbor:"30,keyasint,omitempty,omitzero"` // CAP_* or CapabilityAll
+	Devices            []Device `json:"devices,omitempty" cbor:"31,keyasint,omitempty,omitzero"`
+	// Ulimits replace the default rlimits by name (UlimitNames).
+	Ulimits map[string]Ulimit `json:"ulimits,omitempty" cbor:"32,keyasint,omitempty,omitzero"`
+	// Sysctls are namespaced kernel parameters only (see ValidateSysctl).
+	Sysctls      map[string]string `json:"sysctls,omitempty" cbor:"33,keyasint,omitempty,omitzero"`
+	ShmSizeBytes int64             `json:"shmSizeBytes,omitempty" cbor:"34,keyasint,omitempty,omitzero"`
+	// StopSignal is a "SIGTERM"-style name; empty = SIGTERM.
+	StopSignal string `json:"stopSignal,omitempty" cbor:"35,keyasint,omitempty,omitzero"`
+	// StopGraceSeconds is the wait before SIGKILL; 0 = DefaultStopGraceSeconds.
+	StopGraceSeconds int  `json:"stopGraceSeconds,omitempty" cbor:"36,keyasint,omitempty,omitzero"`
+	Init             bool `json:"init,omitempty" cbor:"37,keyasint,omitempty,omitzero"`
+	// Requires lists the agent features this service uses, sorted. Rendered
+	// by the backend (desired.StampRequires); an agent refuses the set when
+	// it lacks one (desired.CheckSetFeatures).
+	Requires []string `json:"requires,omitempty" cbor:"38,keyasint,omitempty,omitzero"`
+	// Configs mount set-level ConfigFiles read-only into this service.
+	Configs []ConfigMount `json:"configs,omitempty" cbor:"39,keyasint,omitempty,omitzero"`
+	// Systemd runs the image's systemd as PID 1 (a captured OS, see
+	// device onboard): tmpfs /run and /tmp, a delegated cgroup namespace
+	// and SIGRTMIN+3 as the default stop signal. Needs a writable root.
+	Systemd bool `json:"systemd,omitempty" cbor:"40,keyasint,omitempty,omitzero"`
 }
 
 // VolumeMount attaches a set-level named volume to a service.
@@ -175,12 +234,18 @@ type VolumeMount struct {
 // Resources are per-service limits. The set-level ceiling still applies.
 type Resources struct {
 	MemoryBytes int64 `json:"memoryBytes,omitempty" cbor:"1,keyasint,omitempty,omitzero"`
+	// MilliCPUs is the CPU limit in thousandths of a CPU (cpu.max); 0 = none.
+	MilliCPUs int64 `json:"milliCpus,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
+	// PidsLimit is pids.max; 0 = none.
+	PidsLimit int64 `json:"pidsLimit,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
+	// MemoryLowBytes is memory.low (compose mem_reservation); 0 = none.
+	MemoryLowBytes int64 `json:"memoryLowBytes,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
 }
 
 // Dependency orders a service after another one.
 type Dependency struct {
 	Service   string `json:"service" cbor:"1,keyasint,omitempty,omitzero"`
-	Condition string `json:"condition,omitempty" cbor:"2,keyasint,omitempty,omitzero"` // DependencyStarted (default) or DependencyHealthy
+	Condition string `json:"condition,omitempty" cbor:"2,keyasint,omitempty,omitzero"` // DependencyStarted (default), DependencyHealthy or DependencyCompleted
 }
 
 // Healthcheck is a per-service probe run on the device. Durations are whole
@@ -192,6 +257,8 @@ type Healthcheck struct {
 	TimeoutSeconds     int      `json:"timeoutSeconds,omitempty" cbor:"3,keyasint,omitempty,omitzero"`     // <= IntervalSeconds
 	StartPeriodSeconds int      `json:"startPeriodSeconds,omitempty" cbor:"4,keyasint,omitempty,omitzero"` // failures inside the start period do not count
 	Retries            int      `json:"retries,omitempty" cbor:"5,keyasint,omitempty,omitzero"`            // consecutive failures before unhealthy
+	// OnUnhealthy is OnUnhealthyRestart (empty) or OnUnhealthyNone.
+	OnUnhealthy string `json:"onUnhealthy,omitempty" cbor:"6,keyasint,omitempty,omitzero"`
 }
 
 // SetNetwork is the set-level network configuration.
@@ -319,6 +386,12 @@ func (s ServiceSet) Validate() error {
 		byName[svc.Name] = svc
 	}
 
+	if err := validateConfigFiles(s.ConfigFiles); err != nil {
+		return err
+	}
+	if err := validateAliases(s.Services); err != nil {
+		return err
+	}
 	host := s.EffectiveNetworkMode() == NetworkModeHost
 	// Ports are unique per (protocol, port): tcp/53 and udp/53 may coexist.
 	type portKey struct {
@@ -387,6 +460,12 @@ func (s ServiceSet) validateService(svc *Service, byName map[string]*Service) er
 	default:
 		return fmt.Errorf("restart: unknown value %q (always, on-failure or no)", svc.Restart)
 	}
+	if svc.Systemd && svc.ReadOnlyRoot {
+		return errors.New("systemd: needs a writable root (readOnlyRoot is set)")
+	}
+	if svc.Systemd && svc.Init {
+		return errors.New("systemd: runs as PID 1 itself and cannot be combined with init")
+	}
 
 	for i, p := range svc.Ports {
 		if p.EffectivePort() == 0 {
@@ -434,8 +513,12 @@ func (s ServiceSet) validateService(svc *Service, byName map[string]*Service) er
 			if target.Healthcheck == nil {
 				return fmt.Errorf("dependsOn[%d]: %s on %q requires a healthcheck on %q", i, DependencyHealthy, d.Service, d.Service)
 			}
+		case DependencyCompleted:
+			if target.EffectiveRestart() == RestartAlways {
+				return fmt.Errorf("dependsOn[%d]: %s on %q requires %q to have restart %s or %s", i, DependencyCompleted, d.Service, d.Service, RestartOnFailure, RestartNo)
+			}
 		default:
-			return fmt.Errorf("dependsOn[%d]: unknown condition %q (%s or %s)", i, d.Condition, DependencyStarted, DependencyHealthy)
+			return fmt.Errorf("dependsOn[%d]: unknown condition %q (%s, %s or %s)", i, d.Condition, DependencyStarted, DependencyHealthy, DependencyCompleted)
 		}
 	}
 
@@ -444,10 +527,11 @@ func (s ServiceSet) validateService(svc *Service, byName map[string]*Service) er
 			return fmt.Errorf("healthcheck: %w", err)
 		}
 	}
-	return nil
+	return s.validateComposeFields(svc)
 }
 
-// Validate checks the probe form, interval floor and timeout ceiling.
+// Validate checks the probe form, the interval floor, the timeout ceiling
+// and the upper bounds (MaxHealthcheckDurationSeconds, MaxHealthcheckRetries).
 func (h Healthcheck) Validate() error {
 	if len(h.Test) == 0 {
 		return errors.New("test: required")
@@ -472,6 +556,17 @@ func (h Healthcheck) Validate() error {
 	}
 	if timeout > interval {
 		return fmt.Errorf("timeoutSeconds: %d exceeds intervalSeconds %d", timeout, interval)
+	}
+	if interval > MaxHealthcheckDurationSeconds || h.StartPeriodSeconds > MaxHealthcheckDurationSeconds {
+		return fmt.Errorf("intervalSeconds and startPeriodSeconds must be at most %d", MaxHealthcheckDurationSeconds)
+	}
+	if h.Retries > MaxHealthcheckRetries {
+		return fmt.Errorf("retries: %d exceeds the maximum %d", h.Retries, MaxHealthcheckRetries)
+	}
+	switch h.OnUnhealthy {
+	case "", OnUnhealthyRestart, OnUnhealthyNone:
+	default:
+		return fmt.Errorf("onUnhealthy: unknown value %q (%s or %s)", h.OnUnhealthy, OnUnhealthyRestart, OnUnhealthyNone)
 	}
 	return nil
 }
