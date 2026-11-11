@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"github.com/fxamacker/cbor/v2"
 	"os"
+	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -70,6 +72,59 @@ func TestAdoptedDispatchActualProducer(t *testing.T) {
 		var d BoardDispatchTuple
 		if json.Unmarshal(bad, &d) == nil {
 			t.Fatal("open/duplicate schema")
+		}
+	}
+}
+
+func TestBoardDispatchZeroTupleRoundTrips(t *testing.T) {
+	for name, in := range map[string]BoardDispatch{"zero": {}, "one-slot": {B: BoardDispatchTuple{}}} {
+		j, e := json.Marshal(in)
+		if e != nil {
+			t.Fatal(e)
+		}
+		var got BoardDispatch
+		if e = json.Unmarshal(j, &got); e != nil {
+			t.Fatalf("%s json: %v (%s)", name, e, j)
+		}
+		c, _ := cbor.Marshal(in)
+		var gc BoardDispatch
+		if e = cbor.Unmarshal(c, &gc); e != nil {
+			t.Fatal(e)
+		}
+		if !reflect.DeepEqual(got, gc) || !reflect.DeepEqual(got, BoardDispatch{}) {
+			t.Fatalf("%s: json %+v cbor %+v", name, got, gc)
+		}
+	}
+	raw, e := os.ReadFile("testdata/board-dispatch-artifact.json")
+	if e != nil {
+		t.Fatal(e)
+	}
+	var a BoardArtifact
+	if e = json.Unmarshal(raw, &a); e != nil {
+		t.Fatal(e)
+	}
+	mixed := BoardDispatch{A: *a.Dispatch}
+	j, _ := json.Marshal(mixed)
+	var got BoardDispatch
+	if e = json.Unmarshal(j, &got); e != nil || !bytes.Equal(got.A.Statement(), a.Dispatch.Statement()) || got.B.Signature != nil || got.B.BoardID != "" {
+		t.Fatalf("mixed: %v %+v", e, got)
+	}
+}
+
+func TestBoardDispatchZeroTupleStillStrict(t *testing.T) {
+	zero, _ := json.Marshal(BoardDispatchTuple{})
+	for name, bad := range map[string]string{
+		"partial":        strings.Replace(string(zero), `"board_id":""`, `"board_id":"x"`, 1),
+		"null other":     strings.Replace(string(zero), `"board_id":""`, `"board_id":null`, 1),
+		"null selector":  strings.Replace(string(zero), `"selector":{`, `"selector":null,"x":{`, 1),
+		"empty sig":      strings.Replace(string(zero), `"signature":null`, `"signature":""`, 1),
+		"missing key":    strings.Replace(string(zero), `"key_id":"",`, ``, 1),
+		"null all":       `null`,
+		"selector extra": strings.Replace(string(zero), `"url":""`, `"url":"https://x/y"`, 1),
+	} {
+		var d BoardDispatchTuple
+		if json.Unmarshal([]byte(bad), &d) == nil {
+			t.Fatalf("%s accepted: %s", name, bad)
 		}
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"net/url"
+	"reflect"
 	"regexp"
 	"strings"
 )
@@ -44,7 +45,7 @@ type BoardDispatch struct {
 
 // Check exact spelling, duplicates and required keys before encoding/json can
 // merge duplicate objects or match case-insensitive field aliases.
-func exactBoardObject(data []byte, keys ...string) (map[string]json.RawMessage, error) {
+func exactBoardObject(data []byte, nullable string, keys ...string) (map[string]json.RawMessage, error) {
 	d := json.NewDecoder(bytes.NewReader(data))
 	tok, err := d.Token()
 	if err != nil || tok != json.Delim('{') {
@@ -68,7 +69,7 @@ func exactBoardObject(data []byte, keys ...string) (map[string]json.RawMessage, 
 		if err := d.Decode(&raw); err != nil {
 			return nil, err
 		}
-		if bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+		if k != nullable && bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 			return nil, errors.New("null board JSON field")
 		}
 		out[k] = raw
@@ -85,16 +86,30 @@ func exactBoardObject(data []byte, keys ...string) (map[string]json.RawMessage, 
 	return out, nil
 }
 func (b *BoardDispatch) UnmarshalJSON(data []byte) error {
-	if _, err := exactBoardObject(data, "a", "b"); err != nil {
+	if _, err := exactBoardObject(data, "", "a", "b"); err != nil {
 		return err
 	}
 	type plain BoardDispatch
 	return json.Unmarshal(data, (*plain)(b))
 }
 func (b *BoardDispatchTuple) UnmarshalJSON(data []byte) error {
-	fields, err := exactBoardObject(data, "board_id", "revision", "base_target", "base_version", "base_release", "relative_dtb_path", "dtb_sha256", "dtb_size", "dtb_signature_sha256", "dtb_signature_size", "selector", "selector_signature", "key_id", "signature")
+	fields, err := exactBoardObject(data, "signature", "board_id", "revision", "base_target", "base_version", "base_release", "relative_dtb_path", "dtb_sha256", "dtb_size", "dtb_signature_sha256", "dtb_signature_size", "selector", "selector_signature", "key_id", "signature")
 	if err != nil {
 		return err
+	}
+	// A legacy v1 slot reports the zero tuple (nil signature marshals as null);
+	// accept exactly that, like CBOR, and nothing partial.
+	if bytes.Equal(bytes.TrimSpace(fields["signature"]), []byte("null")) {
+		type plain BoardDispatchTuple
+		var z plain
+		if err := json.Unmarshal(data, &z); err != nil {
+			return err
+		}
+		if !reflect.DeepEqual(z, plain{}) {
+			return errors.New("null board JSON field")
+		}
+		*b = BoardDispatchTuple{}
+		return nil
 	}
 	var signature string
 	if err := json.Unmarshal(fields["signature"], &signature); err != nil {
@@ -108,7 +123,7 @@ func (b *BoardDispatchTuple) UnmarshalJSON(data []byte) error {
 	return json.Unmarshal(data, (*plain)(b))
 }
 func (b *BoardDispatchBlob) UnmarshalJSON(data []byte) error {
-	if _, err := exactBoardObject(data, "url", "sha256", "size"); err != nil {
+	if _, err := exactBoardObject(data, "", "url", "sha256", "size"); err != nil {
 		return err
 	}
 	type plain BoardDispatchBlob
