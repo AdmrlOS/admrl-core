@@ -252,6 +252,9 @@ type System struct {
 	PowerModes []string `json:"powerModes,omitempty" cbor:"13,keyasint,omitempty"`
 	// Bluetooth is the current Bluetooth owner: "system" | "workload" | "off".
 	Bluetooth string `json:"bluetooth,omitempty" cbor:"14,keyasint,omitempty"`
+	// PowerModePending is the saved power mode that only takes effect on the
+	// next boot (it differs from PowerMode); "" when none is waiting.
+	PowerModePending string `json:"powerModePending,omitempty" cbor:"15,keyasint,omitempty"`
 }
 
 // ThermalZone is one /sys/class/thermal zone.
