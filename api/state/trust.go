@@ -25,4 +25,9 @@ type TrustKey struct {
 	KID       string    `json:"kid" cbor:"1,keyasint"`
 	Scope     string    `json:"scope,omitempty" cbor:"2,keyasint,omitempty"`
 	FetchedAt time.Time `json:"fetchedAt,omitempty" cbor:"3,keyasint,omitempty"`
+	// NotAfter is when the device stops trusting the key: the latest
+	// certificate exp of a certified key, or the legacy bound. Zero: none.
+	NotAfter time.Time `json:"notAfter,omitempty" cbor:"4,keyasint,omitempty"`
+	// Certified: trusted through a root-signed issuer certificate.
+	Certified bool `json:"certified,omitempty" cbor:"5,keyasint,omitempty"`
 }
