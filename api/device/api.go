@@ -137,10 +137,13 @@ type MCUNode struct {
 
 // SecureBootState captures the complete trusted firmware boot posture.
 type SecureBootState struct {
-	Enabled   bool     `json:"enabled" cbor:"1,keyasint"`
-	SetupMode bool     `json:"setupMode" cbor:"2,keyasint"`
-	Mode      string   `json:"mode,omitempty" cbor:"3,keyasint,omitempty"`     // "setup" | "user" | "custom" | "disabled"
-	Enrolled  []string `json:"enrolled,omitempty" cbor:"4,keyasint,omitempty"` // ["PK", "KEK", "db", "dbx"]
+	Enabled   bool `json:"enabled" cbor:"1,keyasint"`
+	SetupMode bool `json:"setupMode" cbor:"2,keyasint"`
+	// Mode is "setup" | "user" | "custom" | "disabled". "custom" means Secure
+	// Boot is off with keys enrolled whose PK is not Admiral's (factory or
+	// vendor keys); agents that report PKOwner say which.
+	Mode     string   `json:"mode,omitempty" cbor:"3,keyasint,omitempty"`
+	Enrolled []string `json:"enrolled,omitempty" cbor:"4,keyasint,omitempty"` // ["PK", "KEK", "db", "dbx"]
 	// Supported is false when the platform has no verifiable secure boot
 	// mechanism the agent can read (e.g. U-Boot boards without FIT signing).
 	// Agents that predate the field send false; read it together with Mechanism.
@@ -150,6 +153,13 @@ type SecureBootState struct {
 	// Profile is the key enrolment profile the agent installed ("microsoft" or
 	// "admiral-only"). Omitted when unknown (not enrolled by the agent).
 	Profile string `json:"profile,omitempty" cbor:"7,keyasint,omitempty"`
+	// PKSubject is the subject CN of the first X.509 certificate in the PK
+	// variable, PKSHA256 its lowercase hex SHA-256 fingerprint (DER) and
+	// PKOwner its class (see PKOwner*). Omitted by agents that predate them
+	// or when the PK cannot be read.
+	PKSubject string `json:"pk_subject,omitempty" cbor:"8,keyasint,omitempty"`
+	PKSHA256  string `json:"pk_sha256,omitempty" cbor:"9,keyasint,omitempty"`
+	PKOwner   string `json:"pk_owner,omitempty" cbor:"10,keyasint,omitempty"`
 }
 
 // Product represents the overall system product information.

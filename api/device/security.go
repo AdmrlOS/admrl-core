@@ -9,6 +9,14 @@ const (
 	SecureBootMechanismNone        = "none"         // no readable mechanism
 )
 
+// Platform Key owners reported in SecureBootState.PKOwner.
+const (
+	PKOwnerAdmiral     = "admiral"       // PK is a known Admiral root
+	PKOwnerKnownTestPK = "known_test_pk" // "DO NOT TRUST" / AMI test PK (PKfail, CVE-2024-8105)
+	PKOwnerVendor      = "vendor"        // any other PK: factory or vendor keys
+	PKOwnerNone        = "none"          // no PK enrolled
+)
+
 // TPM kinds reported in TPMState.Kind.
 const (
 	TPMKindDiscrete = "discrete" // dTPM on SPI/I2C/LPC
