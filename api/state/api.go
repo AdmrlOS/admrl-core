@@ -145,6 +145,25 @@ type EdgeWire struct {
 	RescueSlots int `json:"rescueSlots" cbor:"2,keyasint,omitempty"`
 	// Sessions are the established sessions, oldest first. Always a JSON list.
 	Sessions []EdgeWireSession `json:"sessions" cbor:"3,keyasint,omitempty"`
+	// LAN is the offline LAN listener state; nil when the agent has none.
+	LAN *EdgeWireLANState `json:"lan,omitempty" cbor:"4,keyasint,omitempty"`
+}
+
+// EdgeWireLANState reports the LAN listener.
+type EdgeWireLANState struct {
+	Enabled     bool `json:"enabled" cbor:"1,keyasint,omitempty"`
+	Port        int  `json:"port,omitempty" cbor:"2,keyasint,omitempty"`
+	Advertising bool `json:"advertising" cbor:"3,keyasint,omitempty"`
+	// Reason says why the listener is not advertising: no_cert, cert_expired,
+	// issuer_cert_expired, issuer_revoked, disabled or no_lan_services.
+	Reason              string     `json:"reason,omitempty" cbor:"4,keyasint,omitempty"`
+	CertExpiresAt       *time.Time `json:"certExpiresAt,omitempty" cbor:"5,keyasint,omitempty"`
+	IssuerCertExpiresAt *time.Time `json:"issuerCertExpiresAt,omitempty" cbor:"6,keyasint,omitempty"`
+	// RevokedHeld is the number of revoked credential ids the device holds.
+	RevokedHeld   int        `json:"revokedHeld,omitempty" cbor:"7,keyasint,omitempty"`
+	MinNBF        *time.Time `json:"minNbf,omitempty" cbor:"8,keyasint,omitempty"`
+	RevocationSeq uint64     `json:"revocationSeq,omitempty" cbor:"9,keyasint,omitempty"`
+	ClockFloor    *time.Time `json:"clockFloor,omitempty" cbor:"10,keyasint,omitempty"`
 }
 
 // MarshalJSON renders Sessions as [] rather than null.
@@ -159,7 +178,7 @@ func (e EdgeWire) MarshalJSON() ([]byte, error) {
 // EdgeWireSession is one established EdgeWire session.
 type EdgeWireSession struct {
 	SessionID string `json:"sessionId" cbor:"1,keyasint,omitempty"`
-	// Kind is "rescue" or "customer".
+	// Kind is "rescue", "customer" or "lan".
 	Kind string `json:"kind" cbor:"2,keyasint,omitempty"`
 	// Application is "ssh", "exec", "debug" or "workload".
 	Application string `json:"application" cbor:"3,keyasint,omitempty"`
@@ -180,6 +199,8 @@ type EdgeWireSession struct {
 	BytesRx       uint64     `json:"bytesRx" cbor:"13,keyasint,omitempty"`
 	StartedAt     time.Time  `json:"startedAt" cbor:"14,keyasint,omitempty"`
 	PathChangedAt *time.Time `json:"pathChangedAt,omitempty" cbor:"15,keyasint,omitempty"`
+	// CredentialID is the LAN credential of a "lan" session.
+	CredentialID string `json:"credentialId,omitempty" cbor:"16,keyasint,omitempty"`
 }
 
 // Deadlines are the device's check-in and self-restart timers at CollectedAt.

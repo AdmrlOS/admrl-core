@@ -201,6 +201,21 @@ type Configuration struct {
 type EdgeWireConfiguration struct {
 	// Services is the complete allowlist; empty removes all services.
 	Services []EdgeWireService `json:"services" bson:"services" cbor:"1,keyasint,omitempty,omitzero"`
+	// LAN enables the offline LAN listener (EdgeWire spec lan.md). Nil or
+	// Enabled=false: off. It runs only when at least one service has LAN set.
+	LAN *EdgeWireLAN `json:"lan,omitempty" bson:"lan,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
+}
+
+// EdgeWireLAN configures the device's LAN listener.
+type EdgeWireLAN struct {
+	// Enabled turns the LAN listener on (it runs only when a service has LAN set).
+	Enabled bool `json:"enabled" bson:"enabled" cbor:"1,keyasint,omitempty,omitzero"`
+	// Port is the UDP port; 0 = 47740.
+	Port uint16 `json:"port,omitempty" bson:"port,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
+	// MaxSessions bounds concurrent LAN sessions; 0 = 8, at most 64.
+	MaxSessions int `json:"maxSessions,omitempty" bson:"max_sessions,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
+	// Advertise answers keyed mDNS queries; nil = true, false = direct address only.
+	Advertise *bool `json:"advertise,omitempty" bson:"advertise,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
 }
 
 // EdgeWireService names a container-loopback endpoint. Host addresses and Unix sockets are not supported.
@@ -214,6 +229,8 @@ type EdgeWireService struct {
 	// Service names the service of a multi-service set that listens on Port.
 	// Required when the set has more than one service; empty otherwise.
 	Service string `json:"service,omitempty" bson:"service,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
+	// LAN makes the service reachable over the offline LAN listener.
+	LAN bool `json:"lan,omitempty" bson:"lan,omitempty" cbor:"5,keyasint,omitempty,omitzero"`
 }
 
 // AuthConfig contains authorization information for connecting to a Registry
