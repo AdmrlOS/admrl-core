@@ -160,6 +160,22 @@ type SecureBootState struct {
 	PKSubject string `json:"pk_subject,omitempty" cbor:"8,keyasint,omitempty"`
 	PKSHA256  string `json:"pk_sha256,omitempty" cbor:"9,keyasint,omitempty"`
 	PKOwner   string `json:"pk_owner,omitempty" cbor:"10,keyasint,omitempty"`
+	// KEKSHA256 and DBSHA256 are the lowercase hex SHA-256 fingerprints (DER)
+	// of every X.509 certificate in the KEK and db variables, in variable
+	// order (PKSHA256 is the PK's). Omitted by agents that predate them.
+	KEKSHA256 []string `json:"kek_sha256,omitempty" cbor:"11,keyasint,omitempty"`
+	DBSHA256  []string `json:"db_sha256,omitempty" cbor:"12,keyasint,omitempty"`
+	// Authority is the per-org Secure Boot authority the agent enrolled
+	// (/app/secureboot/authority.json), reported only while the live PK is
+	// that authority's PK. Omitted on every other device.
+	Authority *SecureBootAuthority `json:"authority,omitempty" cbor:"13,keyasint,omitempty"`
+}
+
+// SecureBootAuthority names a per-org UEFI key generation (track2 DESIGN-PK).
+type SecureBootAuthority struct {
+	OrgID   string `json:"org_id" cbor:"1,keyasint,omitempty"`
+	Gen     int    `json:"gen" cbor:"2,keyasint,omitempty"`
+	Profile string `json:"profile,omitempty" cbor:"3,keyasint,omitempty"` // org-only | org-microsoft
 }
 
 // Product represents the overall system product information.

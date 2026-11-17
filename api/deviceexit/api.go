@@ -88,6 +88,25 @@ const (
 	CodeInternal           = "internal"
 	// CodeNoKit: restore or plan on a device that has no onboard kit.
 	CodeNoKit = "no_kit"
+	// CodeSecureBootRequired: arm without a SecureBoot choice on a device
+	// enrolled with a per-org Secure Boot authority.
+	CodeSecureBootRequired = "secure_boot_required"
+	// CodeSecureBootRefused: the SecureBoot choice or bundle cannot apply to
+	// this device (not enrolled, wrong authority, mode mismatch).
+	CodeSecureBootRefused = "secure_boot_refused"
+)
+
+// SecureBoot modes (SecureBoot.Mode, State.SecureBoot), track2 DESIGN-PK 2.7.
+const (
+	// SecureBootTransfer applies the org's signed hand-over bundle (db, KEK,
+	// then the org's own PK) after the confirm and before the disk write.
+	SecureBootTransfer = "transfer"
+	// SecureBootRelease applies a release bundle (PK deleted: Setup Mode).
+	SecureBootRelease = "release"
+	// SecureBootKeep leaves the Secure Boot variables as they are.
+	SecureBootKeep = "keep"
+	// MaxSecureBootBundle bounds SecureBoot.Bundle (the signer's JSON).
+	MaxSecureBootBundle = 256 << 10
 )
 
 // Compression values (State.Compression). Detection is by the magic bytes of
@@ -198,6 +217,37 @@ type Request struct {
 	// Restore (arm, plan) restores the OS captured at onboard instead of
 	// writing an image. Exactly one of Image and Restore for arm.
 	Restore *Restore `cbor:"6,keyasint,omitempty" json:"restore,omitempty"`
+	// SecureBoot (image arm only) is the Secure Boot hand-over choice. It is
+	// required on a device enrolled with a per-org authority; nil elsewhere.
+	SecureBoot *SecureBoot `cbor:"7,keyasint,omitempty" json:"secureBoot,omitempty"`
+}
+
+// SecureBoot is the exit's Secure Boot choice. Bundle is the signer's
+// hand-over (transfer) or release response as served by the backend (JSON
+// bytes), required for transfer and release and absent for keep.
+type SecureBoot struct {
+	Mode   string `cbor:"1,keyasint,omitempty" json:"mode"`
+	Bundle []byte `cbor:"2,keyasint,omitempty" json:"bundle,omitempty"`
+}
+
+// Validate checks the mode and the presence and size of the bundle.
+func (s SecureBoot) Validate() error {
+	switch s.Mode {
+	case SecureBootTransfer, SecureBootRelease:
+		if len(s.Bundle) == 0 {
+			return fmt.Errorf("bundle: required for %s", s.Mode)
+		}
+		if len(s.Bundle) > MaxSecureBootBundle {
+			return fmt.Errorf("bundle: %d bytes, at most %d", len(s.Bundle), MaxSecureBootBundle)
+		}
+	case SecureBootKeep:
+		if len(s.Bundle) != 0 {
+			return errors.New("bundle: not allowed for keep")
+		}
+	default:
+		return fmt.Errorf("mode: unknown value %q", s.Mode)
+	}
+	return nil
 }
 
 // Validate checks the op and its op-specific payload: arm requires exactly
@@ -207,6 +257,14 @@ type Request struct {
 func (r Request) Validate() error {
 	switch r.Op {
 	case OpArm:
+		if r.SecureBoot != nil {
+			if r.Restore != nil {
+				return errors.New("secureBoot: not allowed for a restore")
+			}
+			if err := r.SecureBoot.Validate(); err != nil {
+				return fmt.Errorf("secureBoot: %w", err)
+			}
+		}
 		switch {
 		case r.Image != nil && r.Restore != nil:
 			return errors.New("image and restore: exactly one is allowed for arm")
@@ -222,6 +280,9 @@ func (r Request) Validate() error {
 			}
 		}
 	case OpPlan:
+		if r.SecureBoot != nil {
+			return errors.New("secureBoot: not allowed for plan")
+		}
 		if r.Image != nil {
 			return errors.New("image: not allowed for plan")
 		}
@@ -242,6 +303,9 @@ func (r Request) Validate() error {
 		}
 		if r.Restore != nil {
 			return fmt.Errorf("restore: not allowed for %s", r.Op)
+		}
+		if r.SecureBoot != nil {
+			return fmt.Errorf("secureBoot: not allowed for %s", r.Op)
 		}
 	case "":
 		return errors.New("op: required")
@@ -352,6 +416,8 @@ type State struct {
 	RequestedAt       time.Time  `cbor:"19,keyasint,omitempty,omitzero" json:"requestedAt"`
 	UpdatedAt         time.Time  `cbor:"20,keyasint,omitempty,omitzero" json:"updatedAt"`
 	Preflight         *Preflight `cbor:"21,keyasint,omitempty" json:"preflight,omitempty"`
+	// SecureBoot is the armed Secure Boot mode (SecureBoot*), "" when none.
+	SecureBoot string `cbor:"22,keyasint,omitempty" json:"secureBoot,omitempty"`
 }
 
 // Marker is /app/exit/armed.json (JSON only). It holds the full URL and is
@@ -367,6 +433,8 @@ type Marker struct {
 	RequestedAt time.Time `json:"requestedAt"`
 	// Restore is set for a restore arm (the image fields are then empty).
 	Restore *Restore `json:"restore,omitempty"`
+	// SecureBoot is the arm's Secure Boot choice, bundle included.
+	SecureBoot *SecureBoot `json:"secureBoot,omitempty"`
 }
 
 // Progress is /app/exit/progress.json (JSON only), best effort, for resume
@@ -379,4 +447,7 @@ type Progress struct {
 	CompressedBytes int64  `json:"compressedBytes"`
 	Verified        bool   `json:"verified"`
 	WriteStarted    bool   `json:"writeStarted"`
+	// SecureBootStarted: the Secure Boot hand-over began (variables may
+	// have changed); abort is no longer offered.
+	SecureBootStarted bool `json:"secureBootStarted,omitempty"`
 }

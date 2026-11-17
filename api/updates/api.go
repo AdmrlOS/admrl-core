@@ -100,7 +100,18 @@ type UpdateFile struct {
 	// version of it. The device uses one only when its active slot holds the
 	// exact base; otherwise, or on any failure, it downloads URL in full.
 	Deltas []FileDelta `json:"deltas,omitempty" cbor:"5,keyasint,omitempty" bson:"deltas,omitempty"`
+	// Kind is empty for a slot file. FileKindAuthenticode marks an org
+	// Authenticode signature: URL/SHA256 serve a DER PKCS#7 ContentInfo that
+	// the device attaches to the PE file at Target (a Path of the same
+	// operation). It is never written to the slot as a file. Devices that
+	// predate it ignore the key and treat the entry as a slot file, so the
+	// backend sends it only to devices enrolled with an org authority.
+	Kind   string `json:"kind,omitempty" cbor:"6,keyasint,omitempty" bson:"kind,omitempty"`
+	Target string `json:"target,omitempty" cbor:"7,keyasint,omitempty" bson:"target,omitempty"`
 }
+
+// FileKindAuthenticode is UpdateFile.Kind for an org Authenticode signature.
+const FileKindAuthenticode = "authenticode"
 
 // FileDelta is a zstd --patch-from patch from BaseSHA256 to the enclosing
 // UpdateFile's SHA256. Signature is a DER CMS signature over

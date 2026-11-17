@@ -401,3 +401,79 @@ func TestMarkerAndProgressJSON(t *testing.T) {
 		t.Fatalf("progress round trip: %+v %v", pb, err)
 	}
 }
+
+func TestSecureBootValidate(t *testing.T) {
+	img := &Image{URL: "https://images.example.com/a.img", SHA256: goodSum}
+	bundle := []byte(`{"mode":"transfer"}`)
+	ok := map[string]Request{
+		"arm without secure boot": {Op: OpArm, Image: img},
+		"arm transfer":            {Op: OpArm, Image: img, SecureBoot: &SecureBoot{Mode: SecureBootTransfer, Bundle: bundle}},
+		"arm release":             {Op: OpArm, Image: img, SecureBoot: &SecureBoot{Mode: SecureBootRelease, Bundle: bundle}},
+		"arm keep":                {Op: OpArm, Image: img, SecureBoot: &SecureBoot{Mode: SecureBootKeep}},
+	}
+	for name, r := range ok {
+		if err := r.Validate(); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	big := make([]byte, MaxSecureBootBundle+1)
+	bad := map[string]struct {
+		req  Request
+		want string
+	}{
+		"unknown mode":       {Request{Op: OpArm, Image: img, SecureBoot: &SecureBoot{Mode: "wipe"}}, "secureBoot: mode"},
+		"empty mode":         {Request{Op: OpArm, Image: img, SecureBoot: &SecureBoot{}}, "secureBoot: mode"},
+		"transfer no bundle": {Request{Op: OpArm, Image: img, SecureBoot: &SecureBoot{Mode: SecureBootTransfer}}, "secureBoot: bundle"},
+		"release no bundle":  {Request{Op: OpArm, Image: img, SecureBoot: &SecureBoot{Mode: SecureBootRelease}}, "secureBoot: bundle"},
+		"keep with bundle":   {Request{Op: OpArm, Image: img, SecureBoot: &SecureBoot{Mode: SecureBootKeep, Bundle: bundle}}, "secureBoot: bundle"},
+		"bundle too large":   {Request{Op: OpArm, Image: img, SecureBoot: &SecureBoot{Mode: SecureBootTransfer, Bundle: big}}, "secureBoot: bundle"},
+		"with restore":       {Request{Op: OpArm, Restore: &Restore{}, SecureBoot: &SecureBoot{Mode: SecureBootKeep}}, "secureBoot: not allowed for a restore"},
+		"confirm":            {Request{Op: OpConfirm, SecureBoot: &SecureBoot{Mode: SecureBootKeep}}, "secureBoot: not allowed for confirm"},
+		"plan":               {Request{Op: OpPlan, SecureBoot: &SecureBoot{Mode: SecureBootKeep}}, "secureBoot: not allowed for plan"},
+	}
+	for name, tc := range bad {
+		err := tc.req.Validate()
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: error %v, want %q", name, err, tc.want)
+		}
+	}
+	if SecureBootTransfer != "transfer" || SecureBootRelease != "release" || SecureBootKeep != "keep" ||
+		CodeSecureBootRequired != "secure_boot_required" || CodeSecureBootRefused != "secure_boot_refused" {
+		t.Fatal("secure boot identifiers changed")
+	}
+}
+
+// TestSecureBootWire: the new keys are appended (Request 7, State 22) and
+// absent when unset, so old readers and old requests are unchanged.
+func TestSecureBootWire(t *testing.T) {
+	sb := &SecureBoot{Mode: SecureBootTransfer, Bundle: []byte("{}")}
+	if m := cborKeys(t, Request{Op: "arm", SecureBoot: sb}); len(m) != 2 || m[7] == nil {
+		t.Fatalf("request keys %v", m)
+	}
+	if m := cborKeys(t, *sb); len(m) != 2 || m[1] == nil || m[2] == nil {
+		t.Fatalf("secure boot keys %v", m)
+	}
+	if m := cborKeys(t, State{SecureBoot: SecureBootRelease}); len(m) != 1 || m[22] == nil {
+		t.Fatalf("state keys %v", m)
+	}
+	if m := cborKeys(t, Request{Op: "arm"}); len(m) != 1 {
+		t.Fatalf("plain request keys %v", m)
+	}
+	for _, v := range []any{Marker{Version: 1}, Progress{}, State{}} {
+		b, _ := json.Marshal(v)
+		if strings.Contains(strings.ToLower(string(b)), "secureboot") {
+			t.Errorf("unset secure boot field encoded: %s", b)
+		}
+	}
+	mk := Marker{Version: 1, SecureBoot: sb}
+	b, _ := json.Marshal(mk)
+	var back Marker
+	if err := json.Unmarshal(b, &back); err != nil || !reflect.DeepEqual(back.SecureBoot, sb) {
+		t.Fatalf("marker round trip %+v %v", back.SecureBoot, err)
+	}
+	p := Progress{SecureBootStarted: true}
+	b, _ = json.Marshal(p)
+	if !strings.Contains(string(b), `"secureBootStarted":true`) {
+		t.Fatalf("progress %s", b)
+	}
+}
