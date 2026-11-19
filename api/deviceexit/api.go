@@ -418,6 +418,13 @@ type State struct {
 	Preflight         *Preflight `cbor:"21,keyasint,omitempty" json:"preflight,omitempty"`
 	// SecureBoot is the armed Secure Boot mode (SecureBoot*), "" when none.
 	SecureBoot string `cbor:"22,keyasint,omitempty" json:"secureBoot,omitempty"`
+	// SecureBootPKSHA256 is the lowercase hex SHA-256 of the PK certificate
+	// (DER) the device read back from the PK EFI variable after applying the
+	// hand-over bundle, the same fingerprint as device SecureBootState
+	// PKSHA256. Set from the first State after a successful apply (staged,
+	// writing, written). Empty for release (Setup Mode, no PK), for keep, when
+	// the read failed and on agents that predate it.
+	SecureBootPKSHA256 string `cbor:"23,keyasint,omitempty" json:"secureBootPkSha256,omitempty"`
 }
 
 // Marker is /app/exit/armed.json (JSON only). It holds the full URL and is

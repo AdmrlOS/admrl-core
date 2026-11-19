@@ -456,6 +456,13 @@ func TestSecureBootWire(t *testing.T) {
 	if m := cborKeys(t, State{SecureBoot: SecureBootRelease}); len(m) != 1 || m[22] == nil {
 		t.Fatalf("state keys %v", m)
 	}
+	pk := strings.Repeat("ab", 32)
+	if m := cborKeys(t, State{SecureBoot: SecureBootTransfer, SecureBootPKSHA256: pk}); len(m) != 2 || m[23] != pk {
+		t.Fatalf("state pk keys %v", m)
+	}
+	if b, _ := json.Marshal(State{SecureBootPKSHA256: pk}); !strings.Contains(string(b), `"secureBootPkSha256":"`+pk+`"`) {
+		t.Fatalf("state pk json %s", b)
+	}
 	if m := cborKeys(t, Request{Op: "arm"}); len(m) != 1 {
 		t.Fatalf("plain request keys %v", m)
 	}
