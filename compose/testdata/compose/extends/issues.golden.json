@@ -1,0 +1,23 @@
+{
+  "import": {
+    "warnings": [
+      {
+        "path": "services.web.restart",
+        "message": "restart is not set: Admiral restarts the service always (the compose default is no)"
+      }
+    ],
+    "errors": [
+      {
+        "path": "include",
+        "message": "include is not supported on the server: merge the files, or use admrl apply --compose --resolve"
+      },
+      {
+        "path": "services.web.extends",
+        "message": "extends is not supported: inline the extended service, or use admrl apply --compose --resolve"
+      }
+    ]
+  },
+  "export": {
+    "warnings": []
+  }
+}

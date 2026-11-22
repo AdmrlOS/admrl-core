@@ -1,0 +1,17 @@
+# Admiral configuration host_access (00000000-0000-4000-8000-00000000c0de) version 1.
+# x-admrl keys carry Admiral-only settings; docker compose ignores them.
+name: host_access
+x-admrl:
+  version: 1
+  configuration:
+    id: 00000000-0000-4000-8000-00000000c0de
+    name: host_access
+    version: 1
+services:
+  frigate:
+    image: ghcr.io/blakeblackshear/frigate:stable
+    devices:
+      - /dev/apex_0:/dev/apex_0
+    restart: always
+    privileged: true
+    cap_add: [CAP_CHOWN, CAP_NET_ADMIN]

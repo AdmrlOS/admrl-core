@@ -1,0 +1,87 @@
+{
+  "version": 2,
+  "desiredState": "RUNNING",
+  "network": {
+    "mode": "bridge"
+  },
+  "services": {
+    "frigate": {
+      "image": "ghcr.io/blakeblackshear/frigate:stable",
+      "command": [],
+      "environment": {
+        "FRIGATE_RTSP_PASSWORD": "password"
+      },
+      "ports": [
+        {
+          "port": 8971,
+          "protocol": "tcp"
+        },
+        {
+          "port": 8554,
+          "protocol": "tcp"
+        },
+        {
+          "port": 8555,
+          "protocol": "tcp"
+        },
+        {
+          "port": 8555,
+          "protocol": "udp"
+        }
+      ],
+      "mounts": [
+        {
+          "type": "tmpfs",
+          "source": "tmpfs",
+          "destination": "/tmp/cache",
+          "options": [
+            "size=1000000000"
+          ]
+        }
+      ],
+      "volumes": [
+        {
+          "name": "config",
+          "destination": "/config"
+        },
+        {
+          "name": "storage",
+          "destination": "/media/frigate"
+        }
+      ],
+      "restart": "always",
+      "secrets": [],
+      "tty": false,
+      "readOnlyRoot": false,
+      "ephemeralRoot": false,
+      "processDefaults": "image",
+      "privileged": true,
+      "devices": [
+        {
+          "source": "/dev/bus/usb"
+        },
+        {
+          "source": "/dev/apex_0"
+        }
+      ],
+      "shmSize": "512Mi",
+      "stopGracePeriod": "30s"
+    }
+  },
+  "volumes": {
+    "config": {},
+    "storage": {}
+  },
+  "options": {
+    "hostResolv": false,
+    "hostHosts": false,
+    "isolateDevices": false,
+    "exposeDBus": false,
+    "disableHostBluetooth": false,
+    "newPrivileges": false,
+    "privileged": false,
+    "parentCgroupDevices": false,
+    "capabilities": [],
+    "devices": []
+  }
+}

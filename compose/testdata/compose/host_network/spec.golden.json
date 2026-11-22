@@ -1,0 +1,65 @@
+{
+  "version": 2,
+  "desiredState": "RUNNING",
+  "network": {
+    "mode": "host"
+  },
+  "services": {
+    "agent": {
+      "image": "registry.example.test/acme/agent:2.0",
+      "command": [],
+      "environment": {},
+      "ports": [
+        {
+          "port": 9000,
+          "protocol": "tcp"
+        }
+      ],
+      "mounts": [],
+      "volumes": [],
+      "restart": "no",
+      "secrets": [],
+      "tty": false,
+      "readOnlyRoot": false,
+      "ephemeralRoot": false,
+      "processDefaults": "image"
+    },
+    "sidecar": {
+      "image": "registry.example.test/acme/sidecar:2.0",
+      "command": [],
+      "environment": {},
+      "ports": [],
+      "mounts": [],
+      "volumes": [],
+      "dependsOn": {
+        "agent": {
+          "condition": "service_started"
+        }
+      },
+      "restart": "always",
+      "secrets": [],
+      "tty": false,
+      "readOnlyRoot": false,
+      "ephemeralRoot": false,
+      "args": [
+        "sidecar",
+        "--upstream",
+        "127.0.0.1:9000"
+      ],
+      "processDefaults": "image"
+    }
+  },
+  "volumes": {},
+  "options": {
+    "hostResolv": false,
+    "hostHosts": false,
+    "isolateDevices": false,
+    "exposeDBus": false,
+    "disableHostBluetooth": false,
+    "newPrivileges": false,
+    "privileged": false,
+    "parentCgroupDevices": false,
+    "capabilities": [],
+    "devices": []
+  }
+}

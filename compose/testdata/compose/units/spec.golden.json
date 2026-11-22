@@ -1,0 +1,62 @@
+{
+  "version": 2,
+  "desiredState": "RUNNING",
+  "network": {
+    "mode": "bridge"
+  },
+  "services": {
+    "db": {
+      "image": "ghcr.io/example/db:1",
+      "command": [],
+      "environment": {},
+      "ports": [],
+      "mounts": [],
+      "volumes": [],
+      "resources": {
+        "memory": "2Gi",
+        "cpus": "0.25",
+        "memoryReservation": "512Mi"
+      },
+      "restart": "always",
+      "secrets": [],
+      "tty": false,
+      "readOnlyRoot": false,
+      "ephemeralRoot": false,
+      "processDefaults": "image"
+    },
+    "web": {
+      "image": "ghcr.io/example/web:1",
+      "command": [],
+      "environment": {},
+      "ports": [],
+      "mounts": [],
+      "volumes": [],
+      "resources": {
+        "memory": "1Gi",
+        "cpus": "1.5",
+        "pids": 200,
+        "memoryReservation": "128Mi"
+      },
+      "restart": "always",
+      "secrets": [],
+      "tty": false,
+      "readOnlyRoot": false,
+      "ephemeralRoot": false,
+      "processDefaults": "image",
+      "shmSize": "512Mi"
+    }
+  },
+  "volumes": {},
+  "options": {
+    "hostResolv": false,
+    "hostHosts": false,
+    "isolateDevices": false,
+    "exposeDBus": false,
+    "disableHostBluetooth": false,
+    "newPrivileges": false,
+    "privileged": false,
+    "parentCgroupDevices": false,
+    "capabilities": [],
+    "devices": []
+  }
+}

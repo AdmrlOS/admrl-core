@@ -1,0 +1,32 @@
+# Admiral configuration units (00000000-0000-4000-8000-00000000c0de) version 1.
+# x-admrl keys carry Admiral-only settings; docker compose ignores them.
+name: units
+x-admrl:
+  version: 1
+  configuration:
+    id: 00000000-0000-4000-8000-00000000c0de
+    name: units
+    version: 1
+services:
+  db:
+    image: ghcr.io/example/db:1
+    restart: always
+    deploy:
+      resources:
+        limits:
+          cpus: "0.25"
+          memory: 2g
+        reservations:
+          memory: 512m
+  web:
+    image: ghcr.io/example/web:1
+    restart: always
+    shm_size: 512m
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 1g
+          pids: 200
+        reservations:
+          memory: 128m

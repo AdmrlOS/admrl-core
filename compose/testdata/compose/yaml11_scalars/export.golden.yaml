@@ -1,0 +1,23 @@
+# Admiral configuration yaml11_scalars (00000000-0000-4000-8000-00000000c0de) version 1.
+# x-admrl keys carry Admiral-only settings; docker compose ignores them.
+name: yaml11_scalars
+x-admrl:
+  version: 1
+  configuration:
+    id: 00000000-0000-4000-8000-00000000c0de
+    name: yaml11_scalars
+    version: 1
+services:
+  web:
+    image: ghcr.io/example/web:1
+    environment:
+      ANSWER: "no"
+      COUNT: "1000"
+      FLAG: "on"
+      MODE: "0755"
+      PORT: "8080"
+      TIME: "12:30"
+    restart: "no"
+    labels:
+      flag: "off"
+      octal: "493"

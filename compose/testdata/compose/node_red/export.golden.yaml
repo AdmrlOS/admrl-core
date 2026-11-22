@@ -1,0 +1,21 @@
+# Admiral configuration node_red (00000000-0000-4000-8000-00000000c0de) version 1.
+# x-admrl keys carry Admiral-only settings; docker compose ignores them.
+name: node_red
+x-admrl:
+  version: 1
+  configuration:
+    id: 00000000-0000-4000-8000-00000000c0de
+    name: node_red
+    version: 1
+services:
+  node-red:
+    image: nodered/node-red:latest
+    environment:
+      TZ: "Europe/Amsterdam"
+    ports:
+      - "1880:1880"
+    volumes:
+      - node-red-data:/data
+    restart: always
+volumes:
+  node-red-data: {}

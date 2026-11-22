@@ -1,0 +1,14 @@
+{
+  "import": {
+    "warnings": [],
+    "errors": [
+      {
+        "path": "services.web.env_file",
+        "message": "env_file cannot be read by the server: inline the variables under environment, or use admrl apply --compose (the CLI inlines env_file)"
+      }
+    ]
+  },
+  "export": {
+    "warnings": []
+  }
+}

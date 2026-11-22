@@ -1,0 +1,53 @@
+{
+  "source": "staging export, 2026-11-04, document API current spec only (configuration_versions history is not readable with the CLI token); public image digest, no secrets",
+  "cases": [
+    {
+      "name": "staging-0",
+      "note": "current spec of a staging configuration, exported read-only via the document API (one configuration exists in staging)",
+      "spec": {
+        "command": [
+          "/bin/sh",
+          "-c",
+          "echo staging-release-validation-ready; exec sleep 2147483647"
+        ],
+        "desiredState": "RUNNING",
+        "edgewire": {
+          "services": [
+            {
+              "name": "web",
+              "port": 8080,
+              "protocol": "tcp"
+            }
+          ]
+        },
+        "environment": null,
+        "image": "docker.io/library/alpine@sha256:85f2b723e106c34644cd5851d7e81ee87da98ac54672b29947c052a45d31dc2f",
+        "mounts": null,
+        "options": {
+          "all_devices_allowed": false,
+          "capabilities": null,
+          "disableHostBluetooth": false,
+          "ephemeral_root": false,
+          "exposeDBus": false,
+          "host_hosts_file": false,
+          "host_resolvconf": false,
+          "image_cleaning": {
+            "enabled": true,
+            "interval_hours": 24,
+            "max_age_days": 30,
+            "prune_dangling": true,
+            "prune_on_update": true,
+            "retention_count": 10
+          },
+          "new_privileges": false,
+          "parent_cgroup_devices": false,
+          "privileged": false,
+          "read_only_root": false,
+          "tty": false
+        },
+        "ports": null,
+        "volumes": null
+      }
+    }
+  ]
+}

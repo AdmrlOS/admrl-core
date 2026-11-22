@@ -1,0 +1,8 @@
+services:
+  signage:
+    image: ghcr.io/example/signage:3.1.0
+    environment:
+      - KIOSK_URL=https://signage.example.test/screen
+    ports:
+      - "8080"
+    tty: true

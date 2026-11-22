@@ -1,0 +1,17 @@
+# Admiral configuration single_service (00000000-0000-4000-8000-00000000c0de) version 1.
+# x-admrl keys carry Admiral-only settings; docker compose ignores them.
+name: single_service
+x-admrl:
+  version: 1
+  configuration:
+    id: 00000000-0000-4000-8000-00000000c0de
+    name: single_service
+    version: 1
+services:
+  signage:
+    image: ghcr.io/example/signage:3.1.0
+    environment:
+      KIOSK_URL: "https://signage.example.test/screen"
+    ports:
+      - "8080:8080"
+    restart: always

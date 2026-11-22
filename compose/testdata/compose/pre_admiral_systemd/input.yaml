@@ -1,0 +1,15 @@
+# A captured OS from device onboard (contract 6.1): one service running the
+# image's systemd as PID 1 on the host network.
+services:
+  pre-admiral:
+    image: admrl.local/pre-admiral:edge-01-20261105
+    network_mode: host
+    restart: always
+    stop_grace_period: 90s
+    devices:
+      - /dev/ttyUSB0:/dev/ttyUSB0
+    x-admrl:
+      processDefaults: root
+      systemd: true
+x-admrl:
+  version: 1

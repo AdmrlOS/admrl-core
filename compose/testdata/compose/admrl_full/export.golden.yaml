@@ -1,0 +1,138 @@
+# Admiral configuration full (00000000-0000-4000-8000-00000000c0de) version 1.
+# x-admrl keys carry Admiral-only settings; docker compose ignores them.
+name: full
+x-admrl:
+  version: 1
+  configuration:
+    id: 00000000-0000-4000-8000-00000000c0de
+    name: full
+    version: 1
+  desiredState: STOPPED
+  edgewire:
+    services:
+      - name: ui
+        port: 8080
+        protocol: tcp
+        service: web
+  signaturePolicy:
+    cosignKeys:
+      - name: release
+        publicKey: "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEuPybrHoWYCXbUVgMkxxNG5Cd8Nks\nKCUFUhsD+k2TbzSz2AN7ghy9KMTW43OZK5RVEJmL2Ih4vn9iPqOJsgOVrA==\n-----END PUBLIC KEY-----\n"
+    required: true
+  options:
+    exposeDBus: true
+    hostResolv: true
+    imageCleaning:
+      enabled: false
+      retentionCount: 2
+    isolateDevices: true
+services:
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: "full"
+    volumes:
+      - data:/var/lib/postgresql/data
+    restart: on-failure:3
+    healthcheck:
+      test: [CMD-SHELL, pg_isready]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    x-admrl:
+      onUnhealthy: none
+  web:
+    image: ghcr.io/example/web:1.4
+    entrypoint: [/usr/bin/web, "--listen", ":8080"]
+    user: "1000:1000"
+    group_add: [dialout]
+    working_dir: /srv
+    hostname: web-1
+    environment:
+      PRICE: "$$5"
+    ports:
+      - "80:8080"
+      - "5353:5353/udp"
+    volumes:
+      - data:/srv/data:ro
+      - type: bind
+        source: /dev/ttyUSB0
+        target: /dev/ttyUSB0
+        read_only: true
+      - type: bind
+        source: /dev/gpiochip0
+        target: /dev/gpiochip0
+    tmpfs:
+      - /run:size=8m
+    devices:
+      - /dev/video0:/dev/video0:rw
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: always
+    healthcheck:
+      test: [CMD, curl, "-f", "http://localhost:8080/"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    labels:
+      team: "web"
+    networks:
+      default:
+        aliases: [frontend]
+    extra_hosts:
+      - "printer:192.168.1.20"
+    dns: [1.1.1.1]
+    dns_search: [lan]
+    dns_opt: ["ndots:2"]
+    privileged: true
+    cap_add: [CAP_NET_ADMIN]
+    cap_drop: [CAP_MKNOD]
+    read_only: true
+    shm_size: 64m
+    sysctls:
+      net.core.somaxconn: "1024"
+    ulimits:
+      memlock: -1
+      nofile: {soft: 1024, hard: 4096}
+    init: true
+    stop_signal: SIGINT
+    stop_grace_period: 20s
+    deploy:
+      resources:
+        limits:
+          cpus: "1.5"
+          memory: 512m
+          pids: 200
+        reservations:
+          memory: 64m
+    configs:
+      - source: app.conf
+        target: /etc/web/app.conf
+        mode: "0440"
+        uid: 1000
+        gid: 1000
+    secrets:
+      - source: web_env
+        target: /admrl/secrets/web.env
+    x-admrl:
+      registryCredentialId: cred-1
+      tty: true
+      ephemeralRoot: true
+      processDefaults: root
+      mountOptions:
+        /dev/gpiochip0: [rbind, rw]
+volumes:
+  data:
+    x-admrl:
+      backup:
+        enabled: true
+configs:
+  app.conf:
+    content: |
+      listen = 8080
+      cost = $$5
+secrets:
+  web_env:
+    file: ./secrets/web.env

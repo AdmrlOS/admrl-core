@@ -1,0 +1,24 @@
+services:
+  broker:
+    image: eclipse-mosquitto:2
+    volumes:
+      - ./mosquitto.conf:/mosquitto/config/mosquitto.conf
+      - data:/mosquitto/data
+    configs:
+      - acl
+      - source: passwd
+        target: /mosquitto/config/passwd
+        mode: "0440"
+        uid: "1883"
+        gid: 1883
+    ports:
+      - "1883:1883"
+    restart: always
+volumes:
+  data: {}
+configs:
+  acl:
+    content: |
+      topic readwrite sensors/#
+  passwd:
+    content: ""

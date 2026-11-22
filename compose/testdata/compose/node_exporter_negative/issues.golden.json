@@ -1,0 +1,31 @@
+{
+  "import": {
+    "warnings": [
+      {
+        "path": "services.node-exporter.restart",
+        "message": "unless-stopped became always: Admiral restarts the service until the configuration stops it"
+      },
+      {
+        "path": "services.node-exporter.volumes[0]",
+        "message": "volume option \"rslave\" ignored"
+      }
+    ],
+    "errors": [
+      {
+        "path": "services.node-exporter.pid",
+        "message": "pid is not supported: pid is not supported by Admiral"
+      },
+      {
+        "path": "services.node-exporter.volumes[0]",
+        "message": "bind mounts of host paths are not supported (only /dev, /etc/localtime and /run/dbus): use a named volume, or a config for a file"
+      },
+      {
+        "path": "services.node-exporter.volumes[1]",
+        "message": "bind mounts of host paths are not supported (only /dev, /etc/localtime and /run/dbus): use a named volume, or a config for a file"
+      }
+    ]
+  },
+  "export": {
+    "warnings": []
+  }
+}

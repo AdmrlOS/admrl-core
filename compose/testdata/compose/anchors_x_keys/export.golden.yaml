@@ -1,0 +1,21 @@
+# Admiral configuration anchors_x_keys (00000000-0000-4000-8000-00000000c0de) version 1.
+# x-admrl keys carry Admiral-only settings; docker compose ignores them.
+name: anchors_x_keys
+x-admrl:
+  version: 1
+  configuration:
+    id: 00000000-0000-4000-8000-00000000c0de
+    name: anchors_x_keys
+    version: 1
+services:
+  a:
+    image: ghcr.io/example/a:1
+    environment:
+      LOG_LEVEL: "info"
+    restart: always
+  b:
+    image: ghcr.io/example/b:1
+    environment:
+      EXTRA: "1"
+      LOG_LEVEL: "info"
+    restart: always

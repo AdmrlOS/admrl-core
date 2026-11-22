@@ -1,0 +1,27 @@
+{
+  "import": {
+    "warnings": [
+      {
+        "path": "services.app.restart",
+        "message": "restart is not set: Admiral restarts the service always (the compose default is no)"
+      },
+      {
+        "path": "services.web.build",
+        "message": "ignored: the image is pulled, build is not run"
+      }
+    ],
+    "errors": [
+      {
+        "path": "services.app.build",
+        "message": "build is not supported: build the image and push it to a registry, then reference it with image (build is ignored when image is set)"
+      },
+      {
+        "path": "services.app.image",
+        "message": "image is required"
+      }
+    ]
+  },
+  "export": {
+    "warnings": []
+  }
+}

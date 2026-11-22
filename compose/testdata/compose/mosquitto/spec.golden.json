@@ -1,0 +1,62 @@
+{
+  "version": 2,
+  "desiredState": "RUNNING",
+  "network": {
+    "mode": "bridge"
+  },
+  "services": {
+    "mosquitto": {
+      "image": "eclipse-mosquitto:2",
+      "command": [],
+      "environment": {},
+      "ports": [
+        {
+          "port": 1883,
+          "protocol": "tcp"
+        },
+        {
+          "port": 9001,
+          "protocol": "tcp"
+        }
+      ],
+      "mounts": [],
+      "volumes": [
+        {
+          "name": "config",
+          "destination": "/mosquitto/config"
+        },
+        {
+          "name": "data",
+          "destination": "/mosquitto/data"
+        },
+        {
+          "name": "log",
+          "destination": "/mosquitto/log"
+        }
+      ],
+      "restart": "always",
+      "secrets": [],
+      "tty": false,
+      "readOnlyRoot": false,
+      "ephemeralRoot": false,
+      "processDefaults": "image"
+    }
+  },
+  "volumes": {
+    "config": {},
+    "data": {},
+    "log": {}
+  },
+  "options": {
+    "hostResolv": false,
+    "hostHosts": false,
+    "isolateDevices": false,
+    "exposeDBus": false,
+    "disableHostBluetooth": false,
+    "newPrivileges": false,
+    "privileged": false,
+    "parentCgroupDevices": false,
+    "capabilities": [],
+    "devices": []
+  }
+}

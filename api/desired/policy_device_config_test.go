@@ -83,6 +83,12 @@ func TestPolicyEveryFieldPopulated(t *testing.T) {
 	walk = func(v reflect.Value, path string) {
 		switch v.Kind() {
 		case reflect.Ptr:
+			// The telemetry tier switches apply only before a claim
+			// (Effective.TelemetryTiers); the effective view leaves them
+			// unset so every claimed device's rendered policy is unchanged.
+			if v.IsNil() && (path == "Policy.Telemetry.MetricsAndLogs" || path == "Policy.Telemetry.Usage") {
+				return
+			}
 			if v.IsNil() {
 				t.Errorf("%s is nil", path)
 				return

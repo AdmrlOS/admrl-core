@@ -1,0 +1,50 @@
+{
+  "version": 2,
+  "desiredState": "RUNNING",
+  "network": {
+    "mode": "bridge"
+  },
+  "services": {
+    "node-red": {
+      "image": "nodered/node-red:latest",
+      "command": [],
+      "environment": {
+        "TZ": "Europe/Amsterdam"
+      },
+      "ports": [
+        {
+          "port": 1880,
+          "protocol": "tcp"
+        }
+      ],
+      "mounts": [],
+      "volumes": [
+        {
+          "name": "node-red-data",
+          "destination": "/data"
+        }
+      ],
+      "restart": "always",
+      "secrets": [],
+      "tty": false,
+      "readOnlyRoot": false,
+      "ephemeralRoot": false,
+      "processDefaults": "image"
+    }
+  },
+  "volumes": {
+    "node-red-data": {}
+  },
+  "options": {
+    "hostResolv": false,
+    "hostHosts": false,
+    "isolateDevices": false,
+    "exposeDBus": false,
+    "disableHostBluetooth": false,
+    "newPrivileges": false,
+    "privileged": false,
+    "parentCgroupDevices": false,
+    "capabilities": [],
+    "devices": []
+  }
+}

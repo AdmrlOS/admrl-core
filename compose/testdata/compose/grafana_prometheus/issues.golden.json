@@ -1,0 +1,27 @@
+{
+  "import": {
+    "warnings": [
+      {
+        "path": "services.grafana.restart",
+        "message": "unless-stopped became always: Admiral restarts the service until the configuration stops it"
+      },
+      {
+        "path": "services.prometheus.restart",
+        "message": "unless-stopped became always: Admiral restarts the service until the configuration stops it"
+      },
+      {
+        "path": "services.prometheus.volumes[0]",
+        "message": "config prometheus.yml was created empty from bind ./prometheus.yml; fill it in the dashboard (Configs) or with `admrl apply --compose --resolve`"
+      }
+    ],
+    "errors": []
+  },
+  "export": {
+    "warnings": [
+      {
+        "path": "services.grafana.environment.GF_SECURITY_ADMIN_PASSWORD",
+        "message": "GF_SECURITY_ADMIN_PASSWORD looks like a credential: move it to a secret file"
+      }
+    ]
+  }
+}

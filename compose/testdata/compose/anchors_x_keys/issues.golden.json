@@ -1,0 +1,18 @@
+{
+  "import": {
+    "warnings": [
+      {
+        "path": "x-*",
+        "message": "extension keys are not kept: x-common, x-team"
+      },
+      {
+        "path": "services.a.x-*",
+        "message": "extension keys are not kept: x-owner"
+      }
+    ],
+    "errors": []
+  },
+  "export": {
+    "warnings": []
+  }
+}

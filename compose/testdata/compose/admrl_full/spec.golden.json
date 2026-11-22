@@ -1,0 +1,245 @@
+{
+  "version": 2,
+  "desiredState": "STOPPED",
+  "network": {
+    "mode": "bridge"
+  },
+  "services": {
+    "db": {
+      "image": "postgres:16",
+      "command": [],
+      "environment": {
+        "POSTGRES_DB": "full"
+      },
+      "ports": [],
+      "mounts": [],
+      "volumes": [
+        {
+          "name": "data",
+          "destination": "/var/lib/postgresql/data"
+        }
+      ],
+      "restart": "on-failure",
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "pg_isready"
+        ],
+        "interval": "10s",
+        "timeout": "5s",
+        "retries": 5,
+        "startPeriod": "30s",
+        "onUnhealthy": "none"
+      },
+      "secrets": [],
+      "tty": false,
+      "readOnlyRoot": false,
+      "ephemeralRoot": false,
+      "processDefaults": "image",
+      "restartMaxAttempts": 3
+    },
+    "web": {
+      "image": "ghcr.io/example/web:1.4",
+      "command": [
+        "/usr/bin/web",
+        "--listen",
+        ":8080"
+      ],
+      "environment": {
+        "PRICE": "$5"
+      },
+      "ports": [
+        {
+          "port": 8080,
+          "protocol": "tcp",
+          "hostPort": 80
+        },
+        {
+          "port": 5353,
+          "protocol": "udp"
+        }
+      ],
+      "mounts": [
+        {
+          "type": "bind",
+          "source": "/dev/ttyUSB0",
+          "destination": "/dev/ttyUSB0",
+          "options": [
+            "rbind",
+            "ro"
+          ]
+        },
+        {
+          "type": "bind",
+          "source": "/dev/gpiochip0",
+          "destination": "/dev/gpiochip0",
+          "options": [
+            "rbind",
+            "rw"
+          ]
+        },
+        {
+          "type": "tmpfs",
+          "source": "tmpfs",
+          "destination": "/run",
+          "options": [
+            "size=8m"
+          ]
+        }
+      ],
+      "volumes": [
+        {
+          "name": "data",
+          "destination": "/srv/data",
+          "readOnly": true
+        }
+      ],
+      "registryCredentialId": "cred-1",
+      "resources": {
+        "memory": "512Mi",
+        "cpus": "1.5",
+        "pids": 200,
+        "memoryReservation": "64Mi"
+      },
+      "dependsOn": {
+        "db": {
+          "condition": "service_healthy"
+        }
+      },
+      "restart": "always",
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "curl",
+          "-f",
+          "http://localhost:8080/"
+        ],
+        "interval": "30s",
+        "timeout": "5s",
+        "retries": 3
+      },
+      "secrets": [
+        "/admrl/secrets/web.env"
+      ],
+      "tty": true,
+      "readOnlyRoot": true,
+      "ephemeralRoot": true,
+      "user": "1000:1000",
+      "groupAdd": [
+        "dialout"
+      ],
+      "workingDir": "/srv",
+      "processDefaults": "root",
+      "hostname": "web-1",
+      "aliases": [
+        "frontend"
+      ],
+      "extraHosts": [
+        {
+          "host": "printer",
+          "ip": "192.168.1.20"
+        }
+      ],
+      "dns": {
+        "servers": [
+          "1.1.1.1"
+        ],
+        "search": [
+          "lan"
+        ],
+        "options": [
+          "ndots:2"
+        ]
+      },
+      "labels": {
+        "team": "web"
+      },
+      "privileged": true,
+      "capAdd": [
+        "CAP_NET_ADMIN"
+      ],
+      "capDrop": [
+        "CAP_MKNOD"
+      ],
+      "devices": [
+        {
+          "source": "/dev/video0",
+          "permissions": "rw"
+        }
+      ],
+      "ulimits": {
+        "memlock": {
+          "soft": -1,
+          "hard": -1
+        },
+        "nofile": {
+          "soft": 1024,
+          "hard": 4096
+        }
+      },
+      "sysctls": {
+        "net.core.somaxconn": "1024"
+      },
+      "shmSize": "64Mi",
+      "stopSignal": "SIGINT",
+      "stopGracePeriod": "20s",
+      "init": true,
+      "configs": [
+        {
+          "source": "app.conf",
+          "target": "/etc/web/app.conf",
+          "mode": 288,
+          "uid": 1000,
+          "gid": 1000
+        }
+      ]
+    }
+  },
+  "volumes": {
+    "data": {
+      "backup": {
+        "enabled": true
+      }
+    }
+  },
+  "edgewire": {
+    "services": [
+      {
+        "name": "ui",
+        "protocol": "tcp",
+        "port": 8080,
+        "service": "web"
+      }
+    ]
+  },
+  "options": {
+    "hostResolv": true,
+    "hostHosts": false,
+    "isolateDevices": true,
+    "exposeDBus": true,
+    "disableHostBluetooth": false,
+    "imageCleaning": {
+      "enabled": false,
+      "retentionCount": 2
+    },
+    "newPrivileges": false,
+    "privileged": false,
+    "parentCgroupDevices": false,
+    "capabilities": [],
+    "devices": []
+  },
+  "signaturePolicy": {
+    "required": true,
+    "cosignKeys": [
+      {
+        "name": "release",
+        "publicKey": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEuPybrHoWYCXbUVgMkxxNG5Cd8Nks\nKCUFUhsD+k2TbzSz2AN7ghy9KMTW43OZK5RVEJmL2Ih4vn9iPqOJsgOVrA==\n-----END PUBLIC KEY-----\n"
+      }
+    ]
+  },
+  "configs": {
+    "app.conf": {
+      "content": "listen = 8080\ncost = $5\n"
+    }
+  }
+}

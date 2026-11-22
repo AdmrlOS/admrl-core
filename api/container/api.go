@@ -23,7 +23,25 @@ type ContainerMessage struct {
 
 	// Edge -> Backend to report the entire status & configuration of the workload
 	Report *WorkloadReport `json:"report,omitempty" cbor:"6,keyasint,omitempty,omitzero"`
+
+	// SeedCompose answers Request RequestSeedCompose: the resolved compose
+	// file of the standalone media's seed (desired.Seed.Compose). Empty when
+	// the device was not seeded or has discarded it. Older agents never set
+	// it.
+	SeedCompose string `json:"seedCompose,omitempty" cbor:"7,keyasint,omitempty,omitzero"`
 }
+
+// ContainerMessage.Request values.
+const (
+	RequestWorkloadReport = "workload_report"
+	RequestCurrentConfig  = "current_config"
+	RequestPendingConfig  = "pending_config"
+	// RequestSeedCompose asks for ContainerMessage.SeedCompose.
+	RequestSeedCompose = "seed_compose"
+)
+
+// WorkloadSourceSeed is WorkloadReport.Source for a seeded set.
+const WorkloadSourceSeed = "seed"
 
 // VolumeMessage is the top-level message envelope for the BTRFS volume control protocol.
 type VolumeMessage struct {
@@ -162,6 +180,12 @@ type WorkloadReport struct {
 	// with the legacy single-service form when the set is expressible in it,
 	// otherwise nil.
 	Set *ServiceSet `json:"set,omitempty" cbor:"5,keyasint,omitempty,omitzero"`
+
+	// Source is "seed" while the applied set is the one baked into
+	// standalone media (desired.SourceSeed) and no backend has delivered a
+	// workload or services section since. Empty otherwise and on older
+	// agents.
+	Source string `json:"source,omitempty" cbor:"6,keyasint,omitempty,omitzero"`
 }
 
 // Configuration represents the complete configuration for a container

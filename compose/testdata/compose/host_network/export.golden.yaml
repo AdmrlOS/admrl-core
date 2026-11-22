@@ -1,0 +1,24 @@
+# Admiral configuration host_network (00000000-0000-4000-8000-00000000c0de) version 1.
+# x-admrl keys carry Admiral-only settings; docker compose ignores them.
+name: host_network
+x-admrl:
+  version: 1
+  configuration:
+    id: 00000000-0000-4000-8000-00000000c0de
+    name: host_network
+    version: 1
+services:
+  agent:
+    image: registry.example.test/acme/agent:2.0
+    ports:
+      - "9000:9000"
+    restart: "no"
+    network_mode: host
+  sidecar:
+    image: registry.example.test/acme/sidecar:2.0
+    command: [sidecar, "--upstream", "127.0.0.1:9000"]
+    depends_on:
+      agent:
+        condition: service_started
+    restart: always
+    network_mode: host

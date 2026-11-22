@@ -1,0 +1,19 @@
+{
+  "import": {
+    "warnings": [
+      {
+        "path": "services.broker.volumes[0]",
+        "message": "config mosquitto.conf was created empty from bind ./mosquitto.conf; fill it in the dashboard (Configs) or with `admrl apply --compose --resolve`"
+      }
+    ],
+    "errors": []
+  },
+  "export": {
+    "warnings": [
+      {
+        "path": "configs.passwd",
+        "message": "config passwd looks like it holds a credential: move it to a secret file"
+      }
+    ]
+  }
+}

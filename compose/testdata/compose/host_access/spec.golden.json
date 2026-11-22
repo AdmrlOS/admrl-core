@@ -1,0 +1,46 @@
+{
+  "version": 2,
+  "desiredState": "RUNNING",
+  "network": {
+    "mode": "bridge"
+  },
+  "services": {
+    "frigate": {
+      "image": "ghcr.io/blakeblackshear/frigate:stable",
+      "command": [],
+      "environment": {},
+      "ports": [],
+      "mounts": [],
+      "volumes": [],
+      "restart": "always",
+      "secrets": [],
+      "tty": false,
+      "readOnlyRoot": false,
+      "ephemeralRoot": false,
+      "processDefaults": "image",
+      "privileged": true,
+      "capAdd": [
+        "CAP_CHOWN",
+        "CAP_NET_ADMIN"
+      ],
+      "devices": [
+        {
+          "source": "/dev/apex_0"
+        }
+      ]
+    }
+  },
+  "volumes": {},
+  "options": {
+    "hostResolv": false,
+    "hostHosts": false,
+    "isolateDevices": false,
+    "exposeDBus": false,
+    "disableHostBluetooth": false,
+    "newPrivileges": false,
+    "privileged": false,
+    "parentCgroupDevices": false,
+    "capabilities": [],
+    "devices": []
+  }
+}

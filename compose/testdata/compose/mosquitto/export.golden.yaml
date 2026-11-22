@@ -1,0 +1,24 @@
+# Admiral configuration mosquitto (00000000-0000-4000-8000-00000000c0de) version 1.
+# x-admrl keys carry Admiral-only settings; docker compose ignores them.
+name: mosquitto
+x-admrl:
+  version: 1
+  configuration:
+    id: 00000000-0000-4000-8000-00000000c0de
+    name: mosquitto
+    version: 1
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    ports:
+      - "1883:1883"
+      - "9001:9001"
+    volumes:
+      - config:/mosquitto/config
+      - data:/mosquitto/data
+      - log:/mosquitto/log
+    restart: always
+volumes:
+  config: {}
+  data: {}
+  log: {}

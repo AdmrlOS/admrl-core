@@ -1,0 +1,14 @@
+services:
+  web:
+    image: ghcr.io/example/web:1
+    restart: no
+    environment:
+      FLAG: on
+      ANSWER: no
+      MODE: "0755"
+      COUNT: 1e3
+      PORT: 8080
+      TIME: 12:30
+    labels:
+      octal: 0755
+      flag: off

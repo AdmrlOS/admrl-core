@@ -1,0 +1,96 @@
+{
+  "version": 2,
+  "desiredState": "RUNNING",
+  "network": {
+    "mode": "bridge"
+  },
+  "services": {
+    "grafana": {
+      "image": "grafana/grafana:11.1.0",
+      "command": [],
+      "environment": {
+        "GF_SECURITY_ADMIN_PASSWORD": "admin"
+      },
+      "ports": [
+        {
+          "port": 3000,
+          "protocol": "tcp"
+        }
+      ],
+      "mounts": [],
+      "volumes": [
+        {
+          "name": "grafana-data",
+          "destination": "/var/lib/grafana"
+        }
+      ],
+      "dependsOn": {
+        "prometheus": {
+          "condition": "service_started"
+        }
+      },
+      "restart": "always",
+      "secrets": [],
+      "tty": false,
+      "readOnlyRoot": false,
+      "ephemeralRoot": false,
+      "user": "472",
+      "processDefaults": "image"
+    },
+    "prometheus": {
+      "image": "prom/prometheus:v2.53.0",
+      "command": [],
+      "environment": {},
+      "ports": [
+        {
+          "port": 9090,
+          "protocol": "tcp"
+        }
+      ],
+      "mounts": [],
+      "volumes": [
+        {
+          "name": "prometheus-data",
+          "destination": "/prometheus"
+        }
+      ],
+      "restart": "always",
+      "secrets": [],
+      "tty": false,
+      "readOnlyRoot": false,
+      "ephemeralRoot": false,
+      "args": [
+        "--config.file=/etc/prometheus/prometheus.yml",
+        "--storage.tsdb.retention.time=15d"
+      ],
+      "processDefaults": "image",
+      "configs": [
+        {
+          "source": "prometheus.yml",
+          "target": "/etc/prometheus/prometheus.yml"
+        }
+      ]
+    }
+  },
+  "volumes": {
+    "grafana-data": {},
+    "prometheus-data": {}
+  },
+  "options": {
+    "hostResolv": false,
+    "hostHosts": false,
+    "isolateDevices": false,
+    "exposeDBus": false,
+    "disableHostBluetooth": false,
+    "newPrivileges": false,
+    "privileged": false,
+    "parentCgroupDevices": false,
+    "capabilities": [],
+    "devices": []
+  },
+  "configs": {
+    "prometheus.yml": {
+      "content": ""
+    }
+  }
+}

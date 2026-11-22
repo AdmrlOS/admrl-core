@@ -1,0 +1,30 @@
+{
+  "import": {
+    "warnings": [
+      {
+        "path": "version",
+        "message": "the version key is obsolete and was ignored"
+      },
+      {
+        "path": "services.sidecar.tty",
+        "message": "ignored: a compose tty is a pseudo-terminal; Admiral screen ownership is x-admrl.tty"
+      },
+      {
+        "path": "services.sidecar.restart",
+        "message": "restart is not set: Admiral restarts the service always (the compose default is no)"
+      },
+      {
+        "path": "services.agent.network_mode",
+        "message": "network_mode: host applies to the whole set: every service shares the host network and names resolve to 127.0.0.1"
+      },
+      {
+        "path": "services.sidecar",
+        "message": "runs in the host network because another service uses network_mode: host"
+      }
+    ],
+    "errors": []
+  },
+  "export": {
+    "warnings": []
+  }
+}

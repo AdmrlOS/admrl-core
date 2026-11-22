@@ -1,0 +1,8 @@
+services:
+  root:
+    image: example/os:1
+    read_only: true
+    x-admrl:
+      systemd: true
+x-admrl:
+  version: 1

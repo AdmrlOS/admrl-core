@@ -1,0 +1,795 @@
+{
+  "spec_v1_corpus.json/bridge-ports-volumes": {
+    "version": 2,
+    "desiredState": "RUNNING",
+    "network": {
+      "mode": "bridge"
+    },
+    "services": {
+      "app": {
+        "image": "registry.example.invalid/acme/api@sha256:0000000000000000000000000000000000000000000000000000000000000000",
+        "command": [
+          "/bin/api",
+          "--listen",
+          ":50051"
+        ],
+        "environment": {
+          "EMPTY": "",
+          "LOG_LEVEL": "debug"
+        },
+        "ports": [
+          {
+            "port": 50051,
+            "protocol": "tcp"
+          },
+          {
+            "port": 53,
+            "protocol": "udp"
+          },
+          {
+            "port": 53,
+            "protocol": "tcp"
+          },
+          {
+            "port": 9000,
+            "protocol": ""
+          }
+        ],
+        "mounts": [],
+        "volumes": [
+          {
+            "name": "alpha",
+            "destination": "/alpha"
+          },
+          {
+            "name": "mid",
+            "destination": "/mid"
+          },
+          {
+            "name": "zeta",
+            "destination": "/zeta",
+            "readOnly": true
+          }
+        ],
+        "secrets": [
+          "*"
+        ],
+        "tty": false,
+        "readOnlyRoot": true,
+        "ephemeralRoot": true
+      }
+    },
+    "volumes": {
+      "alpha": {
+        "options": [
+          "rbind",
+          "rw"
+        ]
+      },
+      "mid": {
+        "source": "/admrl/volumes/mid"
+      },
+      "zeta": {
+        "source": "/admrl/volumes/zeta",
+        "options": [
+          "ro"
+        ]
+      }
+    },
+    "options": {
+      "hostResolv": true,
+      "hostHosts": false,
+      "isolateDevices": true,
+      "exposeDBus": false,
+      "disableHostBluetooth": false,
+      "newPrivileges": false,
+      "privileged": false,
+      "parentCgroupDevices": false,
+      "capabilities": [],
+      "devices": null
+    }
+  },
+  "spec_v1_corpus.json/default-fleet-spec": {
+    "version": 2,
+    "desiredState": "RUNNING",
+    "network": {
+      "mode": "host"
+    },
+    "services": {
+      "app": {
+        "image": "",
+        "command": [],
+        "environment": {
+          "DISPLAY": ":0",
+          "XAUTHORITY": "/tmp/.Xauthority"
+        },
+        "ports": [],
+        "mounts": [
+          {
+            "type": "cgroup2",
+            "source": "cgroup2",
+            "destination": "/sys/fs/cgroup",
+            "options": [
+              "nosuid",
+              "noexec",
+              "nodev",
+              "relatime",
+              "rw"
+            ]
+          },
+          {
+            "type": "tmpfs",
+            "source": "tmpfs",
+            "destination": "/tmp",
+            "options": [
+              "nosuid",
+              "nodev",
+              "mode=1777"
+            ]
+          },
+          {
+            "type": "bind",
+            "source": "/dev",
+            "destination": "/dev",
+            "options": [
+              "nosuid",
+              "noexec",
+              "rbind",
+              "rw"
+            ]
+          },
+          {
+            "type": "bind",
+            "source": "/lib/modules",
+            "destination": "/lib/modules",
+            "options": [
+              "rbind",
+              "ro"
+            ]
+          }
+        ],
+        "volumes": [
+          {
+            "name": "test",
+            "destination": "/test"
+          }
+        ],
+        "secrets": [
+          "*"
+        ],
+        "tty": true,
+        "readOnlyRoot": false,
+        "ephemeralRoot": false
+      }
+    },
+    "volumes": {
+      "test": {
+        "source": "/admrl/testmnt",
+        "options": [
+          "rbind",
+          "rw"
+        ]
+      }
+    },
+    "options": {
+      "hostResolv": true,
+      "hostHosts": true,
+      "isolateDevices": false,
+      "exposeDBus": false,
+      "disableHostBluetooth": false,
+      "imageCleaning": {
+        "enabled": true,
+        "retentionCount": 10,
+        "maxAgeDays": 30,
+        "pruneOnUpdate": true,
+        "pruneDangling": true,
+        "intervalHours": 24
+      },
+      "newPrivileges": true,
+      "privileged": true,
+      "parentCgroupDevices": true,
+      "capabilities": [],
+      "devices": null
+    }
+  },
+  "spec_v1_corpus.json/edgewire-null-services": {
+    "version": 2,
+    "desiredState": "RUNNING",
+    "network": {
+      "mode": "bridge"
+    },
+    "services": {
+      "app": {
+        "image": "registry.example.invalid/acme/app:3",
+        "command": null,
+        "environment": null,
+        "ports": null,
+        "mounts": null,
+        "volumes": null,
+        "secrets": [
+          "*"
+        ],
+        "tty": false,
+        "readOnlyRoot": false,
+        "ephemeralRoot": false
+      }
+    },
+    "volumes": null,
+    "edgewire": {
+      "services": null
+    },
+    "options": {
+      "hostResolv": false,
+      "hostHosts": false,
+      "isolateDevices": true,
+      "exposeDBus": false,
+      "disableHostBluetooth": false,
+      "newPrivileges": false,
+      "privileged": false,
+      "parentCgroupDevices": false,
+      "capabilities": null,
+      "devices": null
+    }
+  },
+  "spec_v1_corpus.json/empty-edgewire-and-desired-lowercase": {
+    "version": 2,
+    "desiredState": "running",
+    "network": {
+      "mode": "bridge"
+    },
+    "services": {
+      "app": {
+        "image": "registry.example.invalid/acme/app:2",
+        "command": null,
+        "environment": null,
+        "ports": null,
+        "mounts": null,
+        "volumes": null,
+        "secrets": [
+          "*"
+        ],
+        "tty": false,
+        "readOnlyRoot": false,
+        "ephemeralRoot": false
+      }
+    },
+    "volumes": null,
+    "edgewire": {
+      "services": []
+    },
+    "options": {
+      "hostResolv": false,
+      "hostHosts": false,
+      "isolateDevices": true,
+      "exposeDBus": false,
+      "disableHostBluetooth": false,
+      "newPrivileges": false,
+      "privileged": false,
+      "parentCgroupDevices": false,
+      "capabilities": null,
+      "devices": null
+    }
+  },
+  "spec_v1_corpus.json/host-namespace-duplicate": {
+    "version": 2,
+    "desiredState": "RUNNING",
+    "network": {
+      "mode": "host"
+    },
+    "services": {
+      "app": {
+        "image": "registry.example.invalid/acme/app:6",
+        "command": null,
+        "environment": null,
+        "ports": null,
+        "mounts": null,
+        "volumes": null,
+        "secrets": [
+          "*"
+        ],
+        "tty": false,
+        "readOnlyRoot": false,
+        "ephemeralRoot": false
+      }
+    },
+    "volumes": null,
+    "options": {
+      "hostResolv": false,
+      "hostHosts": false,
+      "isolateDevices": true,
+      "exposeDBus": false,
+      "disableHostBluetooth": false,
+      "newPrivileges": false,
+      "privileged": false,
+      "parentCgroupDevices": false,
+      "capabilities": null,
+      "devices": null
+    }
+  },
+  "spec_v1_corpus.json/host-namespace-net-alias": {
+    "version": 2,
+    "desiredState": "RUNNING",
+    "network": {
+      "mode": "host"
+    },
+    "services": {
+      "app": {
+        "image": "registry.example.invalid/acme/app:5",
+        "command": null,
+        "environment": null,
+        "ports": null,
+        "mounts": null,
+        "volumes": null,
+        "secrets": [
+          "*"
+        ],
+        "tty": false,
+        "readOnlyRoot": false,
+        "ephemeralRoot": false
+      }
+    },
+    "volumes": null,
+    "options": {
+      "hostResolv": false,
+      "hostHosts": false,
+      "isolateDevices": true,
+      "exposeDBus": false,
+      "disableHostBluetooth": false,
+      "newPrivileges": false,
+      "privileged": false,
+      "parentCgroupDevices": false,
+      "capabilities": null,
+      "devices": null
+    }
+  },
+  "spec_v1_corpus.json/host-namespace-pid-rejected": {
+    "version": 2,
+    "desiredState": "RUNNING",
+    "network": {
+      "mode": "host"
+    },
+    "services": {
+      "app": {
+        "image": "registry.example.invalid/acme/app:7",
+        "command": null,
+        "environment": null,
+        "ports": null,
+        "mounts": null,
+        "volumes": null,
+        "secrets": [
+          "*"
+        ],
+        "tty": false,
+        "readOnlyRoot": false,
+        "ephemeralRoot": false
+      }
+    },
+    "volumes": null,
+    "options": {
+      "hostResolv": false,
+      "hostHosts": false,
+      "isolateDevices": true,
+      "exposeDBus": false,
+      "disableHostBluetooth": false,
+      "newPrivileges": false,
+      "privileged": false,
+      "parentCgroupDevices": false,
+      "capabilities": null,
+      "devices": null
+    }
+  },
+  "spec_v1_corpus.json/image-cleaning-retention-only": {
+    "version": 2,
+    "desiredState": "RUNNING",
+    "network": {
+      "mode": "bridge"
+    },
+    "services": {
+      "app": {
+        "image": "registry.example.invalid/acme/app:4",
+        "command": null,
+        "environment": null,
+        "ports": null,
+        "mounts": null,
+        "volumes": null,
+        "secrets": [
+          "*"
+        ],
+        "tty": false,
+        "readOnlyRoot": false,
+        "ephemeralRoot": false
+      }
+    },
+    "volumes": null,
+    "options": {
+      "hostResolv": false,
+      "hostHosts": false,
+      "isolateDevices": true,
+      "exposeDBus": false,
+      "disableHostBluetooth": false,
+      "imageCleaning": {
+        "enabled": true,
+        "retentionCount": 2,
+        "intervalHours": 6
+      },
+      "newPrivileges": false,
+      "privileged": false,
+      "parentCgroupDevices": false,
+      "capabilities": null,
+      "devices": null
+    }
+  },
+  "spec_v1_corpus.json/legacy-option-fields": {
+    "version": 2,
+    "desiredState": "STOPPED",
+    "network": {
+      "mode": "bridge"
+    },
+    "services": {
+      "app": {
+        "image": "registry.example.invalid/acme/legacy-opts:3",
+        "command": [
+          "sleep",
+          "infinity"
+        ],
+        "environment": {},
+        "ports": [],
+        "mounts": [
+          {
+            "type": "bind",
+            "source": "/dev/ttyUSB0",
+            "destination": "/dev/ttyUSB0"
+          }
+        ],
+        "volumes": null,
+        "secrets": [
+          "*"
+        ],
+        "tty": false,
+        "readOnlyRoot": false,
+        "ephemeralRoot": false
+      }
+    },
+    "volumes": {},
+    "options": {
+      "hostResolv": false,
+      "hostHosts": false,
+      "isolateDevices": true,
+      "exposeDBus": false,
+      "disableHostBluetooth": false,
+      "imageCleaning": {
+        "enabled": false
+      },
+      "newPrivileges": true,
+      "privileged": true,
+      "parentCgroupDevices": true,
+      "cgroup": "/legacy/cgroup",
+      "maskedPaths": [
+        "/proc/kcore"
+      ],
+      "readonlyPaths": [
+        "/proc/sys"
+      ],
+      "capabilities": [
+        "CAP_NET_ADMIN",
+        "CAP_SYS_TIME"
+      ],
+      "devices": [
+        "/dev/ttyUSB0"
+      ]
+    }
+  },
+  "spec_v1_corpus.json/oldest-row-image-only": {
+    "version": 2,
+    "desiredState": "",
+    "network": {
+      "mode": "bridge"
+    },
+    "services": {
+      "app": {
+        "image": "registry.example.invalid/acme/legacy:0.1",
+        "command": null,
+        "environment": null,
+        "ports": null,
+        "mounts": null,
+        "volumes": null,
+        "secrets": [
+          "*"
+        ],
+        "tty": false,
+        "readOnlyRoot": false,
+        "ephemeralRoot": false
+      }
+    },
+    "volumes": null,
+    "options": {
+      "hostResolv": false,
+      "hostHosts": false,
+      "isolateDevices": true,
+      "exposeDBus": false,
+      "disableHostBluetooth": false,
+      "newPrivileges": false,
+      "privileged": false,
+      "parentCgroupDevices": false,
+      "capabilities": null,
+      "devices": null
+    }
+  },
+  "spec_v1_corpus.json/provisioning-preload": {
+    "version": 2,
+    "desiredState": "",
+    "network": {
+      "mode": "host"
+    },
+    "services": {
+      "app": {
+        "image": "registry.example.invalid/image:pin",
+        "command": null,
+        "environment": null,
+        "ports": null,
+        "mounts": null,
+        "volumes": null,
+        "registryCredentialId": "cred-placeholder-3",
+        "secrets": [
+          "*"
+        ],
+        "tty": true,
+        "readOnlyRoot": false,
+        "ephemeralRoot": false
+      }
+    },
+    "volumes": null,
+    "options": {
+      "hostResolv": false,
+      "hostHosts": false,
+      "isolateDevices": true,
+      "exposeDBus": false,
+      "disableHostBluetooth": false,
+      "newPrivileges": false,
+      "privileged": false,
+      "parentCgroupDevices": false,
+      "capabilities": null,
+      "devices": null
+    }
+  },
+  "spec_v1_corpus.json/render-golden": {
+    "version": 2,
+    "desiredState": "RUNNING",
+    "network": {
+      "mode": "bridge"
+    },
+    "services": {
+      "app": {
+        "image": "registry.example.invalid/acme/app:1",
+        "command": [
+          "run",
+          "--x"
+        ],
+        "environment": {
+          "A": "1",
+          "B": "2"
+        },
+        "ports": [
+          {
+            "port": 8080,
+            "protocol": "tcp"
+          }
+        ],
+        "mounts": null,
+        "volumes": null,
+        "registryCredentialId": "cred-placeholder-1",
+        "secrets": [
+          "*"
+        ],
+        "tty": false,
+        "readOnlyRoot": false,
+        "ephemeralRoot": false
+      }
+    },
+    "volumes": null,
+    "options": {
+      "hostResolv": false,
+      "hostHosts": false,
+      "isolateDevices": true,
+      "exposeDBus": false,
+      "disableHostBluetooth": false,
+      "newPrivileges": false,
+      "privileged": false,
+      "parentCgroupDevices": false,
+      "capabilities": null,
+      "devices": null
+    }
+  },
+  "spec_v1_corpus.json/render-golden-services": {
+    "version": 2,
+    "desiredState": "RUNNING",
+    "network": {
+      "mode": "bridge"
+    },
+    "services": {
+      "app": {
+        "image": "registry.example.invalid/acme/app:1",
+        "command": null,
+        "environment": null,
+        "ports": null,
+        "mounts": null,
+        "volumes": null,
+        "registryCredentialId": "cred-placeholder-1",
+        "secrets": [
+          "*"
+        ],
+        "tty": false,
+        "readOnlyRoot": false,
+        "ephemeralRoot": false
+      }
+    },
+    "volumes": null,
+    "options": {
+      "hostResolv": false,
+      "hostHosts": false,
+      "isolateDevices": true,
+      "exposeDBus": false,
+      "disableHostBluetooth": false,
+      "newPrivileges": false,
+      "privileged": false,
+      "parentCgroupDevices": false,
+      "capabilities": null,
+      "devices": null
+    }
+  },
+  "spec_v1_corpus.json/signage-host-network": {
+    "version": 2,
+    "desiredState": "RUNNING",
+    "network": {
+      "mode": "host"
+    },
+    "services": {
+      "app": {
+        "image": "registry.example.invalid/acme/signage:2026.11.1",
+        "command": [],
+        "environment": {
+          "KIOSK_URL": "https://kiosk.example.invalid/",
+          "TZ": "Australia/Sydney"
+        },
+        "ports": [],
+        "mounts": [
+          {
+            "type": "bind",
+            "source": "/dev",
+            "destination": "/dev",
+            "options": [
+              "rbind",
+              "rw"
+            ]
+          },
+          {
+            "type": "tmpfs",
+            "source": "tmpfs",
+            "destination": "/tmp"
+          }
+        ],
+        "volumes": [
+          {
+            "name": "data",
+            "destination": "/var/lib/signage"
+          }
+        ],
+        "registryCredentialId": "cred-placeholder-2",
+        "secrets": [
+          "*"
+        ],
+        "tty": true,
+        "readOnlyRoot": false,
+        "ephemeralRoot": false
+      }
+    },
+    "volumes": {
+      "data": {
+        "source": "/admrl/volumes/data",
+        "options": [
+          "rbind",
+          "rw"
+        ]
+      }
+    },
+    "edgewire": {
+      "services": [
+        {
+          "name": "web",
+          "protocol": "tcp",
+          "port": 65535,
+          "service": "app"
+        },
+        {
+          "name": "dns",
+          "protocol": "udp",
+          "port": 53,
+          "service": "app"
+        }
+      ]
+    },
+    "options": {
+      "hostResolv": true,
+      "hostHosts": true,
+      "isolateDevices": false,
+      "exposeDBus": true,
+      "disableHostBluetooth": true,
+      "imageCleaning": {
+        "enabled": true,
+        "retentionCount": 3
+      },
+      "newPrivileges": false,
+      "privileged": false,
+      "parentCgroupDevices": false,
+      "capabilities": [],
+      "devices": []
+    },
+    "signaturePolicy": {
+      "required": true,
+      "cosignKeys": [
+        {
+          "name": "ci",
+          "publicKey": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbeB5DgpuLCNRWBa+5InyNrzej1++\nPBlTkjgQDhCU31VNMfnpqavB93V1ZjRaAScwnGRzL8wZaIYjBcUkbFN00Q==\n-----END PUBLIC KEY-----\n"
+        }
+      ]
+    }
+  },
+  "spec_v1_export_staging.json/staging-0": {
+    "version": 2,
+    "desiredState": "RUNNING",
+    "network": {
+      "mode": "bridge"
+    },
+    "services": {
+      "app": {
+        "image": "docker.io/library/alpine@sha256:85f2b723e106c34644cd5851d7e81ee87da98ac54672b29947c052a45d31dc2f",
+        "command": [
+          "/bin/sh",
+          "-c",
+          "echo staging-release-validation-ready; exec sleep 2147483647"
+        ],
+        "environment": null,
+        "ports": null,
+        "mounts": null,
+        "volumes": null,
+        "secrets": [
+          "*"
+        ],
+        "tty": false,
+        "readOnlyRoot": false,
+        "ephemeralRoot": false
+      }
+    },
+    "volumes": null,
+    "edgewire": {
+      "services": [
+        {
+          "name": "web",
+          "protocol": "tcp",
+          "port": 8080,
+          "service": "app"
+        }
+      ]
+    },
+    "options": {
+      "hostResolv": false,
+      "hostHosts": false,
+      "isolateDevices": true,
+      "exposeDBus": false,
+      "disableHostBluetooth": false,
+      "imageCleaning": {
+        "enabled": true,
+        "retentionCount": 10,
+        "maxAgeDays": 30,
+        "pruneOnUpdate": true,
+        "pruneDangling": true,
+        "intervalHours": 24
+      },
+      "newPrivileges": false,
+      "privileged": false,
+      "parentCgroupDevices": false,
+      "capabilities": null,
+      "devices": null
+    }
+  }
+}

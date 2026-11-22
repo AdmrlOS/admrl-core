@@ -1,0 +1,19 @@
+{
+  "import": {
+    "warnings": [
+      {
+        "path": "services.root.restart",
+        "message": "restart is not set: Admiral restarts the service always (the compose default is no)"
+      }
+    ],
+    "errors": [
+      {
+        "path": "services.root.x-admrl.systemd",
+        "message": "systemd needs a writable root (remove read_only)"
+      }
+    ]
+  },
+  "export": {
+    "warnings": []
+  }
+}

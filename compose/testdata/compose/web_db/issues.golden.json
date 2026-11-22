@@ -1,0 +1,55 @@
+{
+  "import": {
+    "warnings": [
+      {
+        "path": "networks",
+        "message": "custom networks are flattened: every service joins the one set network and reaches the others by service name"
+      },
+      {
+        "path": "volumes.pgdata.driver",
+        "message": "ignored: volumes are device-local and named after the compose volume"
+      },
+      {
+        "path": "services.cache.expose",
+        "message": "ignored: services on the set network reach every port of each other"
+      },
+      {
+        "path": "services.cache.networks",
+        "message": "custom networks are flattened: the service joins the one set network; only aliases are kept"
+      },
+      {
+        "path": "services.db.healthcheck.timeout",
+        "message": "rounded up to whole seconds: 2s"
+      },
+      {
+        "path": "services.db.secrets[0]",
+        "message": "upload secret \"pg_password\" as the secret file /admrl/secrets/pg_password"
+      },
+      {
+        "path": "services.web.container_name",
+        "message": "ignored: the container id is \u003cinstance\u003e-\u003cservice\u003e"
+      },
+      {
+        "path": "services.web.environment.LOG_LEVEL",
+        "message": "variable LOG_LEVEL is not available on the server: used its default \"info\""
+      },
+      {
+        "path": "services.web.ports[2]",
+        "message": "published on host port 9100 (compose would pick a random host port)"
+      },
+      {
+        "path": "services.web.restart",
+        "message": "unless-stopped became always: Admiral restarts the service until the configuration stops it"
+      }
+    ],
+    "errors": []
+  },
+  "export": {
+    "warnings": [
+      {
+        "path": "services.db.environment.POSTGRES_PASSWORD_FILE",
+        "message": "POSTGRES_PASSWORD_FILE looks like a credential: move it to a secret file"
+      }
+    ]
+  }
+}

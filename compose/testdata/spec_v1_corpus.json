@@ -1,0 +1,108 @@
+{
+  "source": "synthetic: the staging export (configuration_versions via the staging API) was blocked by the command-approval guard in the implementing session; these cases cover every version-1 field plus the specs used by the repo's existing render/merge/provisioning tests. Placeholders only: example.invalid registries, cred-placeholder-N credentials, a throwaway test public key.",
+  "cases": [
+    {
+      "name": "default-fleet-spec",
+      "note": "configuration.DefaultSpecV1 as the API emits it",
+      "spec": {"image": "", "desiredState": "RUNNING", "command": [], "environment": {"DISPLAY": ":0", "XAUTHORITY": "/tmp/.Xauthority"},
+        "mounts": [
+          {"type": "cgroup2", "source": "cgroup2", "destination": "/sys/fs/cgroup", "options": ["nosuid", "noexec", "nodev", "relatime", "rw"]},
+          {"type": "tmpfs", "source": "tmpfs", "destination": "/tmp", "options": ["nosuid", "nodev", "mode=1777"]},
+          {"type": "bind", "source": "/dev", "destination": "/dev", "options": ["nosuid", "noexec", "rbind", "rw"]},
+          {"type": "bind", "source": "/lib/modules", "destination": "/lib/modules", "options": ["rbind", "ro"]}],
+        "options": {"tty": true, "host_namespaces": ["network"], "host_resolvconf": true, "host_hosts_file": true, "new_privileges": true, "privileged": true,
+          "parent_cgroup_devices": true, "masked_paths": [], "readonly_paths": [], "all_devices_allowed": true, "capabilities": [], "read_only_root": false, "ephemeral_root": false,
+          "image_cleaning": {"enabled": true, "retention_count": 10, "max_age_days": 30, "prune_on_update": true, "prune_dangling": true, "interval_hours": 24},
+          "exposeDBus": false, "disableHostBluetooth": false},
+        "volumes": {"test": {"source": "/admrl/testmnt", "destination": "/test", "options": ["rbind", "rw"]}}, "ports": []}
+    },
+    {
+      "name": "render-golden",
+      "note": "the spec of commsservice render_golden_test",
+      "spec": {"image": "registry.example.invalid/acme/app:1", "desiredState": "RUNNING", "command": ["run", "--x"], "environment": {"B": "2", "A": "1"},
+        "registry_credential_id": "cred-placeholder-1", "ports": [{"port": 8080, "protocol": "tcp"}], "options": {"tty": false, "host_resolvconf": false, "host_hosts_file": false,
+          "new_privileges": false, "privileged": false, "parent_cgroup_devices": false, "all_devices_allowed": false, "capabilities": null, "read_only_root": false, "ephemeral_root": false,
+          "exposeDBus": false, "disableHostBluetooth": false}}
+    },
+    {
+      "name": "oldest-row-image-only",
+      "note": "a row written before desiredState and options existed (storage shape: absent keys)",
+      "spec": {"image": "registry.example.invalid/acme/legacy:0.1", "options": {}}
+    },
+    {
+      "name": "signage-host-network",
+      "note": "kiosk/signage shape: tty, host network, host DNS and hosts, all devices, /dev bind, data volume, image cleaning, D-Bus, Bluetooth off, EdgeWire services, signature policy",
+      "spec": {"edgewire": {"services": [{"name": "web", "protocol": "tcp", "port": 65535}, {"name": "dns", "protocol": "udp", "port": 53}]},
+        "image": "registry.example.invalid/acme/signage:2026.11.1", "desiredState": "RUNNING", "command": [], "environment": {"KIOSK_URL": "https://kiosk.example.invalid/", "TZ": "Australia/Sydney"},
+        "mounts": [{"type": "bind", "source": "/dev", "destination": "/dev", "options": ["rbind", "rw"]}, {"type": "tmpfs", "source": "tmpfs", "destination": "/tmp"}],
+        "options": {"tty": true, "host_namespaces": ["network"], "host_resolvconf": true, "host_hosts_file": true, "new_privileges": false, "privileged": false,
+          "parent_cgroup_devices": false, "all_devices_allowed": true, "capabilities": [], "devices": [], "read_only_root": false, "ephemeral_root": false,
+          "image_cleaning": {"enabled": true, "retention_count": 3}, "exposeDBus": true, "disableHostBluetooth": true},
+        "volumes": {"data": {"source": "/admrl/volumes/data", "destination": "/var/lib/signage", "options": ["rbind", "rw"]}},
+        "ports": [], "registry_credential_id": "cred-placeholder-2",
+        "signaturePolicy": {"required": true, "cosignKeys": [{"name": "ci", "publicKey": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEbeB5DgpuLCNRWBa+5InyNrzej1++\nPBlTkjgQDhCU31VNMfnpqavB93V1ZjRaAScwnGRzL8wZaIYjBcUkbFN00Q==\n-----END PUBLIC KEY-----\n"}]}}
+    },
+    {
+      "name": "bridge-ports-volumes",
+      "note": "bridge network, high port (int16 wire bits), udp, empty protocol from an old row, read-only and read-write volumes, read-only/ephemeral root",
+      "spec": {"image": "registry.example.invalid/acme/api@sha256:0000000000000000000000000000000000000000000000000000000000000000", "desiredState": "RUNNING",
+        "command": ["/bin/api", "--listen", ":50051"], "environment": {"LOG_LEVEL": "debug", "EMPTY": ""},
+        "mounts": [],
+        "options": {"tty": false, "host_resolvconf": true, "host_hosts_file": false, "new_privileges": false, "privileged": false, "parent_cgroup_devices": false,
+          "all_devices_allowed": false, "capabilities": [], "read_only_root": true, "ephemeral_root": true, "exposeDBus": false, "disableHostBluetooth": false},
+        "volumes": {"zeta": {"source": "/admrl/volumes/zeta", "destination": "/zeta", "options": ["ro"]}, "alpha": {"source": "", "destination": "/alpha", "options": ["rbind", "rw"]},
+          "mid": {"source": "/admrl/volumes/mid", "destination": "/mid"}},
+        "ports": [{"port": 50051, "protocol": "tcp"}, {"port": 53, "protocol": "udp"}, {"port": 53, "protocol": "tcp"}, {"port": 9000, "protocol": ""}]}
+    },
+    {
+      "name": "legacy-option-fields",
+      "note": "every legacy ContainerOptions field set (stored, not applied by current agents)",
+      "spec": {"image": "registry.example.invalid/acme/legacy-opts:3", "desiredState": "STOPPED", "command": ["sleep", "infinity"], "environment": {},
+        "mounts": [{"type": "bind", "source": "/dev/ttyUSB0", "destination": "/dev/ttyUSB0"}],
+        "options": {"tty": false, "host_resolvconf": false, "host_hosts_file": false, "new_privileges": true, "privileged": true, "parent_cgroup_devices": true,
+          "cgroup": "/legacy/cgroup", "masked_paths": ["/proc/kcore"], "readonly_paths": ["/proc/sys"], "all_devices_allowed": false,
+          "capabilities": ["CAP_NET_ADMIN", "CAP_SYS_TIME"], "devices": ["/dev/ttyUSB0"], "read_only_root": false, "ephemeral_root": false,
+          "image_cleaning": {"enabled": false}, "exposeDBus": false, "disableHostBluetooth": false},
+        "volumes": {}, "ports": []}
+    },
+    {
+      "name": "empty-edgewire-and-desired-lowercase",
+      "note": "edgewire present with no services; desiredState stored before canonicalisation",
+      "spec": {"edgewire": {"services": []}, "image": "registry.example.invalid/acme/app:2", "desiredState": "running", "options": {"capabilities": null}}
+    },
+    {
+      "name": "edgewire-null-services",
+      "spec": {"edgewire": {"services": null}, "image": "registry.example.invalid/acme/app:3", "desiredState": "RUNNING", "options": {}}
+    },
+    {
+      "name": "image-cleaning-retention-only",
+      "spec": {"image": "registry.example.invalid/acme/app:4", "desiredState": "RUNNING", "options": {"image_cleaning": {"enabled": true, "retention_count": 2, "interval_hours": 6}}}
+    },
+    {
+      "name": "host-namespace-net-alias",
+      "note": "net alias: network.mode host; residue keeps the exact list, so the backfill leaves the row in version 1",
+      "expect": "residue",
+      "spec": {"image": "registry.example.invalid/acme/app:5", "desiredState": "RUNNING", "options": {"host_namespaces": ["net"]}}
+    },
+    {
+      "name": "host-namespace-duplicate",
+      "expect": "residue",
+      "spec": {"image": "registry.example.invalid/acme/app:6", "desiredState": "RUNNING", "options": {"host_namespaces": ["network", "network"]}}
+    },
+    {
+      "name": "host-namespace-pid-rejected",
+      "note": "host namespaces other than network: rejected by migration (API input 400, backfill keeps the row); devices keep receiving the exact list",
+      "expect": "rejected",
+      "spec": {"image": "registry.example.invalid/acme/app:7", "desiredState": "RUNNING", "options": {"host_namespaces": ["network", "pid"]}}
+    },
+    {
+      "name": "render-golden-services",
+      "note": "the spec of commsservice render_golden_services_test",
+      "spec": {"image": "registry.example.invalid/acme/app:1", "desiredState": "RUNNING", "registry_credential_id": "cred-placeholder-1", "options": {}}
+    },
+    {
+      "name": "provisioning-preload",
+      "spec": {"image": "registry.example.invalid/image:pin", "registry_credential_id": "cred-placeholder-3", "options": {"tty": true, "host_namespaces": ["network"]}}
+    }
+  ]
+}

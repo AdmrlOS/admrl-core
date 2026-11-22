@@ -1,0 +1,84 @@
+# A typical web + database stack with healthchecks and ordered start.
+name: shop
+services:
+  web:
+    image: ghcr.io/example/shop-web:1.4
+    entrypoint: ["/usr/local/bin/web"]
+    command: ["--port", "8080", "--db-host", "db"]
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      PRICE_FORMAT: "$$0.00"
+    ports:
+      - "80:8080"
+      - target: 8443
+        published: 443
+        protocol: tcp
+      - "9100/udp"
+    volumes:
+      - uploads:/var/lib/web/uploads
+      - type: tmpfs
+        target: /var/cache/web
+        tmpfs:
+          size: 64m
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    depends_on:
+      db:
+        condition: service_healthy
+      cache:
+        condition: service_started
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+    secrets:
+      - source: web_env
+        target: web.env
+    read_only: true
+    container_name: shop-web
+    labels:
+      com.example.team: web
+  db:
+    image: docker.io/library/postgres:16
+    environment:
+      - POSTGRES_DB=shop
+      - POSTGRES_PASSWORD_FILE=/admrl/secrets/pg_password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    secrets:
+      - pg_password
+    restart: always
+    mem_limit: 1g
+    healthcheck:
+      test: pg_isready -U postgres -d shop
+      interval: 10s
+      timeout: 1500ms
+      retries: 5
+  cache:
+    image: docker.io/library/redis:7-alpine
+    command: redis-server --save "" --appendonly no
+    restart: "on-failure:5"
+    expose:
+      - "6379"
+    networks:
+      - backend
+volumes:
+  uploads: {}
+  pgdata:
+    driver: local
+secrets:
+  web_env:
+    file: ./secrets/web.env
+  pg_password:
+    file: ./secrets/pg_password.txt
+networks:
+  backend: {}

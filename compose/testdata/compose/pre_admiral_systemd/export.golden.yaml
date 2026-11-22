@@ -1,0 +1,20 @@
+# Admiral configuration pre_admiral_systemd (00000000-0000-4000-8000-00000000c0de) version 1.
+# x-admrl keys carry Admiral-only settings; docker compose ignores them.
+name: pre_admiral_systemd
+x-admrl:
+  version: 1
+  configuration:
+    id: 00000000-0000-4000-8000-00000000c0de
+    name: pre_admiral_systemd
+    version: 1
+services:
+  pre-admiral:
+    image: admrl.local/pre-admiral:edge-01-20261105
+    devices:
+      - /dev/ttyUSB0:/dev/ttyUSB0
+    restart: always
+    network_mode: host
+    stop_grace_period: 90s
+    x-admrl:
+      systemd: true
+      processDefaults: root

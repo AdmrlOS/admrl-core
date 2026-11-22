@@ -1,0 +1,27 @@
+{
+  "import": {
+    "warnings": [
+      {
+        "path": "services.app.restart",
+        "message": "unless-stopped became always: Admiral restarts the service until the configuration stops it"
+      },
+      {
+        "path": "services.db.restart",
+        "message": "unless-stopped became always: Admiral restarts the service until the configuration stops it"
+      },
+      {
+        "path": "services.redis.restart",
+        "message": "unless-stopped became always: Admiral restarts the service until the configuration stops it"
+      }
+    ],
+    "errors": []
+  },
+  "export": {
+    "warnings": [
+      {
+        "path": "services.db.environment.POSTGRES_PASSWORD",
+        "message": "POSTGRES_PASSWORD looks like a credential: move it to a secret file"
+      }
+    ]
+  }
+}

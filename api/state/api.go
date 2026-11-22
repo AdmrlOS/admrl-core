@@ -136,6 +136,31 @@ type DeviceState struct {
 	PolicyLists *desired.Lists `json:"policyLists,omitempty" cbor:"31,keyasint,omitempty"`
 	// Trust is the hub URLs and trust material in use (identifiers only).
 	Trust *Trust `json:"trust,omitempty" cbor:"32,keyasint,omitempty"`
+	// Seed is set while the workload is the service set baked into
+	// standalone media (desired.Seed) and no backend bundle has carried a
+	// workload or services section since. Nil otherwise and on older agents.
+	Seed *Seed `json:"seed,omitempty" cbor:"33,keyasint,omitempty"`
+	// Telemetry is the telemetry tiers the device sends right now
+	// (desired.Effective.TelemetryTiers). Nil on older agents (all on).
+	Telemetry *TelemetryTiers `json:"telemetry,omitempty" cbor:"34,keyasint,omitempty"`
+}
+
+// Seed identifies the seeded service set (no compose text: the backend
+// fetches it with container.RequestSeedCompose on a claim).
+type Seed struct {
+	// Name is the compose project name (desired.SeedBuild.ComposeName, or
+	// the set's configuration name).
+	Name string `json:"name" cbor:"1,keyasint,omitempty"`
+	// ComposeSHA256 is the lower-hex sha256 of desired.Seed.Compose.
+	ComposeSHA256 string `json:"composeSha256" cbor:"2,keyasint,omitempty"`
+	// Board is desired.SeedBuild.Board (informational).
+	Board string `json:"board,omitempty" cbor:"3,keyasint,omitempty"`
+}
+
+// TelemetryTiers reports which telemetry tiers are on.
+type TelemetryTiers struct {
+	MetricsAndLogs bool `json:"metricsAndLogs" cbor:"1,keyasint"`
+	Usage          bool `json:"usage" cbor:"2,keyasint"`
 }
 
 // EdgeWire is the device's EdgeWire listener: its admission limits and the

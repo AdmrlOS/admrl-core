@@ -93,7 +93,8 @@ type Bundle struct {
 	SecretRefs []SecretRef `json:"secretRefs" cbor:"8,keyasint,omitempty"`
 	// Secrets carries content. Only ever set on cmd.<id>.desired pushes.
 	Secrets []container.SecretFile `json:"secrets,omitempty" cbor:"9,keyasint,omitempty"`
-	// Source says where the bundle came from: backend | legacy-backend. Local
+	// Source says where the bundle came from: backend | legacy-backend |
+	// seed (SourceSeed: standalone media, see seed.go). Local
 	// edits are not bundles; they are a LocalOverride merged on top (see
 	// api/state).
 	Source string `json:"source,omitempty" cbor:"10,keyasint,omitempty"`

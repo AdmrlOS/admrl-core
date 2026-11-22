@@ -1,0 +1,19 @@
+services:
+  web:
+    image: ghcr.io/example/web:1
+    mem_limit: 1G
+    shm_size: 512mb
+    cpus: 1.5
+    mem_reservation: 128m
+    pids_limit: 200
+    restart: always
+  db:
+    image: ghcr.io/example/db:1
+    deploy:
+      resources:
+        limits:
+          memory: 2g
+          cpus: "0.25"
+        reservations:
+          memory: 512M
+    restart: always

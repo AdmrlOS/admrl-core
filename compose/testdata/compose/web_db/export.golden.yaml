@@ -1,0 +1,81 @@
+# Admiral configuration shop (00000000-0000-4000-8000-00000000c0de) version 1.
+# x-admrl keys carry Admiral-only settings; docker compose ignores them.
+name: shop
+x-admrl:
+  version: 1
+  configuration:
+    id: 00000000-0000-4000-8000-00000000c0de
+    name: shop
+    version: 1
+services:
+  cache:
+    image: docker.io/library/redis:7-alpine
+    command: [redis-server, "--save", "", "--appendonly", "no"]
+    restart: on-failure:5
+  db:
+    image: docker.io/library/postgres:16
+    environment:
+      POSTGRES_DB: "shop"
+      POSTGRES_PASSWORD_FILE: "/admrl/secrets/pg_password"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    restart: always
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U postgres -d shop]
+      interval: 10s
+      timeout: 2s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          memory: 1g
+    secrets:
+      - source: pg_password
+        target: /admrl/secrets/pg_password
+  web:
+    image: ghcr.io/example/shop-web:1.4
+    entrypoint: [/usr/local/bin/web, "--port", "8080", "--db-host", db]
+    environment:
+      DB_HOST: "db"
+      DB_PORT: "5432"
+      LOG_LEVEL: "info"
+      PRICE_FORMAT: "$$0.00"
+    ports:
+      - "80:8080"
+      - "443:8443"
+      - "9100:9100/udp"
+    volumes:
+      - uploads:/var/lib/web/uploads
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+      - /var/cache/web:size=64m
+    depends_on:
+      cache:
+        condition: service_started
+      db:
+        condition: service_healthy
+    restart: always
+    healthcheck:
+      test: [CMD, curl, "-f", "http://localhost:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    labels:
+      com.example.team: "web"
+    read_only: true
+    deploy:
+      resources:
+        limits:
+          memory: 512m
+    secrets:
+      - source: web_env
+        target: /admrl/secrets/web.env
+volumes:
+  pgdata: {}
+  uploads: {}
+secrets:
+  pg_password:
+    file: ./secrets/pg_password
+  web_env:
+    file: ./secrets/web.env

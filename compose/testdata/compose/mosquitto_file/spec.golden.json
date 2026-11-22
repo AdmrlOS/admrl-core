@@ -1,0 +1,76 @@
+{
+  "version": 2,
+  "desiredState": "RUNNING",
+  "network": {
+    "mode": "bridge"
+  },
+  "services": {
+    "broker": {
+      "image": "eclipse-mosquitto:2",
+      "command": [],
+      "environment": {},
+      "ports": [
+        {
+          "port": 1883,
+          "protocol": "tcp"
+        }
+      ],
+      "mounts": [],
+      "volumes": [
+        {
+          "name": "data",
+          "destination": "/mosquitto/data"
+        }
+      ],
+      "restart": "always",
+      "secrets": [],
+      "tty": false,
+      "readOnlyRoot": false,
+      "ephemeralRoot": false,
+      "processDefaults": "image",
+      "configs": [
+        {
+          "source": "acl",
+          "target": "/acl"
+        },
+        {
+          "source": "mosquitto.conf",
+          "target": "/mosquitto/config/mosquitto.conf"
+        },
+        {
+          "source": "passwd",
+          "target": "/mosquitto/config/passwd",
+          "mode": 288,
+          "uid": 1883,
+          "gid": 1883
+        }
+      ]
+    }
+  },
+  "volumes": {
+    "data": {}
+  },
+  "options": {
+    "hostResolv": false,
+    "hostHosts": false,
+    "isolateDevices": false,
+    "exposeDBus": false,
+    "disableHostBluetooth": false,
+    "newPrivileges": false,
+    "privileged": false,
+    "parentCgroupDevices": false,
+    "capabilities": [],
+    "devices": []
+  },
+  "configs": {
+    "acl": {
+      "content": "topic readwrite sensors/#\n"
+    },
+    "mosquitto.conf": {
+      "content": ""
+    },
+    "passwd": {
+      "content": ""
+    }
+  }
+}

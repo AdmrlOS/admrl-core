@@ -1,0 +1,16 @@
+# Admiral configuration profiles (00000000-0000-4000-8000-00000000c0de) version 1.
+# x-admrl keys carry Admiral-only settings; docker compose ignores them.
+name: profiles
+x-admrl:
+  version: 1
+  configuration:
+    id: 00000000-0000-4000-8000-00000000c0de
+    name: profiles
+    version: 1
+services:
+  metrics:
+    image: ghcr.io/example/metrics:1
+    restart: always
+  web:
+    image: ghcr.io/example/web:1
+    restart: always

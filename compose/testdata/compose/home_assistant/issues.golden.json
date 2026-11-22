@@ -1,0 +1,30 @@
+{
+  "import": {
+    "warnings": [
+      {
+        "path": "services.homeassistant.container_name",
+        "message": "ignored: the container id is \u003cinstance\u003e-\u003cservice\u003e"
+      },
+      {
+        "path": "services.homeassistant.restart",
+        "message": "unless-stopped became always: Admiral restarts the service until the configuration stops it"
+      },
+      {
+        "path": "services.homeassistant.volumes[0]",
+        "message": "bind ./config became the named volume config: the contents of ./config are not uploaded; the volume starts empty"
+      },
+      {
+        "path": "services.homeassistant.volumes[1]",
+        "message": "dropped: the device clock is shared; set the TZ environment variable for the time zone"
+      },
+      {
+        "path": "services.homeassistant.volumes[2]",
+        "message": "became the set option exposeDBus: the host system D-Bus socket is exposed to every service"
+      }
+    ],
+    "errors": []
+  },
+  "export": {
+    "warnings": []
+  }
+}

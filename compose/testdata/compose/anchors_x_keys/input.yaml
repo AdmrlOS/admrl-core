@@ -1,0 +1,16 @@
+x-common: &common
+  restart: always
+  environment: &env
+    LOG_LEVEL: info
+x-team: platform
+services:
+  a:
+    <<: *common
+    image: ghcr.io/example/a:1
+    x-owner: alice
+  b:
+    <<: *common
+    image: ghcr.io/example/b:1
+    environment:
+      <<: *env
+      EXTRA: "1"

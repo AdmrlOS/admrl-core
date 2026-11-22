@@ -1,0 +1,52 @@
+# Admiral configuration shop (00000000-0000-4000-8000-00000000c0de) version 1.
+# x-admrl keys carry Admiral-only settings; docker compose ignores them.
+name: shop
+x-admrl:
+  version: 1
+  configuration:
+    id: 00000000-0000-4000-8000-00000000c0de
+    name: shop
+    version: 1
+services:
+  app:
+    image: ghcr.io/example/shop-app:2.3
+    environment:
+      DATABASE_URL: "postgres://shop@db:5432/shop"
+      NODE_ENV: "production"
+      REDIS_URL: "redis://redis:6379"
+    ports:
+      - "3000:3000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    restart: always
+  db:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: "shop"
+      POSTGRES_PASSWORD: "change-me"
+      POSTGRES_USER: "shop"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    restart: always
+    healthcheck:
+      test: [CMD-SHELL, pg_isready -U shop -d shop]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+  redis:
+    image: redis:7
+    command: [redis-server, "--appendonly", "yes"]
+    volumes:
+      - redisdata:/data
+    restart: always
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+volumes:
+  pgdata: {}
+  redisdata: {}

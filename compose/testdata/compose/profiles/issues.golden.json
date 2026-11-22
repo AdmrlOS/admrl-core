@@ -1,0 +1,14 @@
+{
+  "import": {
+    "warnings": [
+      {
+        "path": "services.debug",
+        "message": "dropped: its profiles (debug) are not requested"
+      }
+    ],
+    "errors": []
+  },
+  "export": {
+    "warnings": []
+  }
+}

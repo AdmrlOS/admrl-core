@@ -1,0 +1,14 @@
+version: "3.9"
+services:
+  agent:
+    image: registry.example.test/acme/agent:2.0
+    network_mode: host
+    ports:
+      - "9000:9000"
+    restart: "no"
+  sidecar:
+    image: registry.example.test/acme/sidecar:2.0
+    command: ["sidecar", "--upstream", "127.0.0.1:9000"]
+    depends_on:
+      - agent
+    tty: true

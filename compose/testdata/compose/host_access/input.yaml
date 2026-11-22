@@ -1,0 +1,8 @@
+services:
+  frigate:
+    image: ghcr.io/blakeblackshear/frigate:stable
+    privileged: true
+    cap_add: [NET_ADMIN, CHOWN]
+    devices:
+      - /dev/apex_0
+    restart: always

@@ -1,0 +1,47 @@
+{
+  "version": 2,
+  "desiredState": "RUNNING",
+  "network": {
+    "mode": "bridge"
+  },
+  "services": {
+    "web": {
+      "image": "ghcr.io/example/web:1",
+      "command": [],
+      "environment": {
+        "ANSWER": "no",
+        "COUNT": "1000",
+        "FLAG": "on",
+        "MODE": "0755",
+        "PORT": "8080",
+        "TIME": "12:30"
+      },
+      "ports": [],
+      "mounts": [],
+      "volumes": [],
+      "restart": "no",
+      "secrets": [],
+      "tty": false,
+      "readOnlyRoot": false,
+      "ephemeralRoot": false,
+      "processDefaults": "image",
+      "labels": {
+        "flag": "off",
+        "octal": "493"
+      }
+    }
+  },
+  "volumes": {},
+  "options": {
+    "hostResolv": false,
+    "hostHosts": false,
+    "isolateDevices": false,
+    "exposeDBus": false,
+    "disableHostBluetooth": false,
+    "newPrivileges": false,
+    "privileged": false,
+    "parentCgroupDevices": false,
+    "capabilities": [],
+    "devices": []
+  }
+}

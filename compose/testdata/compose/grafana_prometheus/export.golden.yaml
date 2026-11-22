@@ -1,0 +1,40 @@
+# Admiral configuration grafana_prometheus (00000000-0000-4000-8000-00000000c0de) version 1.
+# x-admrl keys carry Admiral-only settings; docker compose ignores them.
+name: grafana_prometheus
+x-admrl:
+  version: 1
+  configuration:
+    id: 00000000-0000-4000-8000-00000000c0de
+    name: grafana_prometheus
+    version: 1
+services:
+  grafana:
+    image: grafana/grafana:11.1.0
+    user: "472"
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: "admin"
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      prometheus:
+        condition: service_started
+    restart: always
+  prometheus:
+    image: prom/prometheus:v2.53.0
+    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=15d"]
+    ports:
+      - "9090:9090"
+    volumes:
+      - prometheus-data:/prometheus
+    restart: always
+    configs:
+      - source: prometheus.yml
+        target: /etc/prometheus/prometheus.yml
+volumes:
+  grafana-data: {}
+  prometheus-data: {}
+configs:
+  prometheus.yml:
+    content: ""

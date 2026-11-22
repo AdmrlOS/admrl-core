@@ -1,0 +1,26 @@
+{
+  "import": {
+    "warnings": [
+      {
+        "path": "services.mosquitto.restart",
+        "message": "unless-stopped became always: Admiral restarts the service until the configuration stops it"
+      },
+      {
+        "path": "services.mosquitto.volumes[0]",
+        "message": "bind ./mosquitto/config became the named volume config: the contents of ./mosquitto/config are not uploaded; the volume starts empty"
+      },
+      {
+        "path": "services.mosquitto.volumes[1]",
+        "message": "bind ./mosquitto/data became the named volume data: the contents of ./mosquitto/data are not uploaded; the volume starts empty"
+      },
+      {
+        "path": "services.mosquitto.volumes[2]",
+        "message": "bind ./mosquitto/log became the named volume log: the contents of ./mosquitto/log are not uploaded; the volume starts empty"
+      }
+    ],
+    "errors": []
+  },
+  "export": {
+    "warnings": []
+  }
+}

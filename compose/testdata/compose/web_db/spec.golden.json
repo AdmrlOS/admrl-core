@@ -1,0 +1,174 @@
+{
+  "version": 2,
+  "desiredState": "RUNNING",
+  "network": {
+    "mode": "bridge"
+  },
+  "services": {
+    "cache": {
+      "image": "docker.io/library/redis:7-alpine",
+      "command": [],
+      "environment": {},
+      "ports": [],
+      "mounts": [],
+      "volumes": [],
+      "restart": "on-failure",
+      "secrets": [],
+      "tty": false,
+      "readOnlyRoot": false,
+      "ephemeralRoot": false,
+      "args": [
+        "redis-server",
+        "--save",
+        "",
+        "--appendonly",
+        "no"
+      ],
+      "processDefaults": "image",
+      "restartMaxAttempts": 5
+    },
+    "db": {
+      "image": "docker.io/library/postgres:16",
+      "command": [],
+      "environment": {
+        "POSTGRES_DB": "shop",
+        "POSTGRES_PASSWORD_FILE": "/admrl/secrets/pg_password"
+      },
+      "ports": [],
+      "mounts": [],
+      "volumes": [
+        {
+          "name": "pgdata",
+          "destination": "/var/lib/postgresql/data"
+        }
+      ],
+      "resources": {
+        "memory": "1Gi"
+      },
+      "restart": "always",
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "pg_isready -U postgres -d shop"
+        ],
+        "interval": "10s",
+        "timeout": "2s",
+        "retries": 5
+      },
+      "secrets": [
+        "/admrl/secrets/pg_password"
+      ],
+      "tty": false,
+      "readOnlyRoot": false,
+      "ephemeralRoot": false,
+      "processDefaults": "image"
+    },
+    "web": {
+      "image": "ghcr.io/example/shop-web:1.4",
+      "command": [
+        "/usr/local/bin/web",
+        "--port",
+        "8080",
+        "--db-host",
+        "db"
+      ],
+      "environment": {
+        "DB_HOST": "db",
+        "DB_PORT": "5432",
+        "LOG_LEVEL": "info",
+        "PRICE_FORMAT": "$0.00"
+      },
+      "ports": [
+        {
+          "port": 8080,
+          "protocol": "tcp",
+          "hostPort": 80
+        },
+        {
+          "port": 8443,
+          "protocol": "tcp",
+          "hostPort": 443
+        },
+        {
+          "port": 9100,
+          "protocol": "udp"
+        }
+      ],
+      "mounts": [
+        {
+          "type": "tmpfs",
+          "source": "tmpfs",
+          "destination": "/tmp",
+          "options": [
+            "size=32m",
+            "mode=1777"
+          ]
+        },
+        {
+          "type": "tmpfs",
+          "source": "tmpfs",
+          "destination": "/var/cache/web",
+          "options": [
+            "size=64m"
+          ]
+        }
+      ],
+      "volumes": [
+        {
+          "name": "uploads",
+          "destination": "/var/lib/web/uploads"
+        }
+      ],
+      "resources": {
+        "memory": "512Mi"
+      },
+      "dependsOn": {
+        "cache": {
+          "condition": "service_started"
+        },
+        "db": {
+          "condition": "service_healthy"
+        }
+      },
+      "restart": "always",
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "curl",
+          "-f",
+          "http://localhost:8080/healthz"
+        ],
+        "interval": "30s",
+        "timeout": "5s",
+        "retries": 3,
+        "startPeriod": "20s"
+      },
+      "secrets": [
+        "/admrl/secrets/web.env"
+      ],
+      "tty": false,
+      "readOnlyRoot": true,
+      "ephemeralRoot": false,
+      "processDefaults": "image",
+      "labels": {
+        "com.example.team": "web"
+      }
+    }
+  },
+  "volumes": {
+    "pgdata": {},
+    "uploads": {}
+  },
+  "options": {
+    "hostResolv": false,
+    "hostHosts": false,
+    "isolateDevices": false,
+    "exposeDBus": false,
+    "disableHostBluetooth": false,
+    "newPrivileges": false,
+    "privileged": false,
+    "parentCgroupDevices": false,
+    "capabilities": [],
+    "devices": []
+  }
+}

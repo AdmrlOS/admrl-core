@@ -1,0 +1,21 @@
+# Admiral configuration home_assistant (00000000-0000-4000-8000-00000000c0de) version 1.
+# x-admrl keys carry Admiral-only settings; docker compose ignores them.
+name: home_assistant
+x-admrl:
+  version: 1
+  configuration:
+    id: 00000000-0000-4000-8000-00000000c0de
+    name: home_assistant
+    version: 1
+  options:
+    exposeDBus: true
+services:
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:stable
+    volumes:
+      - config:/config
+    restart: always
+    network_mode: host
+    privileged: true
+volumes:
+  config: {}

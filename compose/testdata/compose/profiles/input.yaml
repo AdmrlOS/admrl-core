@@ -1,0 +1,12 @@
+services:
+  web:
+    image: ghcr.io/example/web:1
+    restart: always
+  debug:
+    image: ghcr.io/example/debug:1
+    profiles: [debug]
+    restart: always
+  metrics:
+    image: ghcr.io/example/metrics:1
+    profiles: [ops, monitoring]
+    restart: always

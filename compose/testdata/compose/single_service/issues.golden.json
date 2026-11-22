@@ -1,0 +1,22 @@
+{
+  "import": {
+    "warnings": [
+      {
+        "path": "services.signage.ports[0]",
+        "message": "published on host port 8080 (compose would pick a random host port)"
+      },
+      {
+        "path": "services.signage.tty",
+        "message": "ignored: a compose tty is a pseudo-terminal; Admiral screen ownership is x-admrl.tty"
+      },
+      {
+        "path": "services.signage.restart",
+        "message": "restart is not set: Admiral restarts the service always (the compose default is no)"
+      }
+    ],
+    "errors": []
+  },
+  "export": {
+    "warnings": []
+  }
+}

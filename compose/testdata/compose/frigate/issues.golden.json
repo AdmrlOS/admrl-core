@@ -1,0 +1,35 @@
+{
+  "import": {
+    "warnings": [
+      {
+        "path": "services.frigate.container_name",
+        "message": "ignored: the container id is \u003cinstance\u003e-\u003cservice\u003e"
+      },
+      {
+        "path": "services.frigate.restart",
+        "message": "unless-stopped became always: Admiral restarts the service until the configuration stops it"
+      },
+      {
+        "path": "services.frigate.volumes[0]",
+        "message": "dropped: the device clock is shared; set the TZ environment variable for the time zone"
+      },
+      {
+        "path": "services.frigate.volumes[1]",
+        "message": "bind ./config became the named volume config: the contents of ./config are not uploaded; the volume starts empty"
+      },
+      {
+        "path": "services.frigate.volumes[2]",
+        "message": "bind ./storage became the named volume storage: the contents of ./storage are not uploaded; the volume starts empty"
+      }
+    ],
+    "errors": []
+  },
+  "export": {
+    "warnings": [
+      {
+        "path": "services.frigate.environment.FRIGATE_RTSP_PASSWORD",
+        "message": "FRIGATE_RTSP_PASSWORD looks like a credential: move it to a secret file"
+      }
+    ]
+  }
+}

@@ -1,0 +1,122 @@
+{
+  "version": 2,
+  "desiredState": "RUNNING",
+  "network": {
+    "mode": "bridge"
+  },
+  "services": {
+    "app": {
+      "image": "ghcr.io/example/shop-app:2.3",
+      "command": [],
+      "environment": {
+        "DATABASE_URL": "postgres://shop@db:5432/shop",
+        "NODE_ENV": "production",
+        "REDIS_URL": "redis://redis:6379"
+      },
+      "ports": [
+        {
+          "port": 3000,
+          "protocol": "tcp"
+        }
+      ],
+      "mounts": [],
+      "volumes": [],
+      "dependsOn": {
+        "db": {
+          "condition": "service_healthy"
+        },
+        "redis": {
+          "condition": "service_healthy"
+        }
+      },
+      "restart": "always",
+      "secrets": [],
+      "tty": false,
+      "readOnlyRoot": false,
+      "ephemeralRoot": false,
+      "processDefaults": "image"
+    },
+    "db": {
+      "image": "postgres:16",
+      "command": [],
+      "environment": {
+        "POSTGRES_DB": "shop",
+        "POSTGRES_PASSWORD": "change-me",
+        "POSTGRES_USER": "shop"
+      },
+      "ports": [],
+      "mounts": [],
+      "volumes": [
+        {
+          "name": "pgdata",
+          "destination": "/var/lib/postgresql/data"
+        }
+      ],
+      "restart": "always",
+      "healthcheck": {
+        "test": [
+          "CMD-SHELL",
+          "pg_isready -U shop -d shop"
+        ],
+        "interval": "10s",
+        "timeout": "5s",
+        "retries": 5
+      },
+      "secrets": [],
+      "tty": false,
+      "readOnlyRoot": false,
+      "ephemeralRoot": false,
+      "processDefaults": "image"
+    },
+    "redis": {
+      "image": "redis:7",
+      "command": [],
+      "environment": {},
+      "ports": [],
+      "mounts": [],
+      "volumes": [
+        {
+          "name": "redisdata",
+          "destination": "/data"
+        }
+      ],
+      "restart": "always",
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "redis-cli",
+          "ping"
+        ],
+        "interval": "10s",
+        "timeout": "3s",
+        "retries": 5
+      },
+      "secrets": [],
+      "tty": false,
+      "readOnlyRoot": false,
+      "ephemeralRoot": false,
+      "args": [
+        "redis-server",
+        "--appendonly",
+        "yes"
+      ],
+      "processDefaults": "image"
+    }
+  },
+  "volumes": {
+    "pgdata": {},
+    "redisdata": {}
+  },
+  "options": {
+    "hostResolv": false,
+    "hostHosts": false,
+    "isolateDevices": false,
+    "exposeDBus": false,
+    "disableHostBluetooth": false,
+    "newPrivileges": false,
+    "privileged": false,
+    "parentCgroupDevices": false,
+    "capabilities": [],
+    "devices": []
+  }
+}
