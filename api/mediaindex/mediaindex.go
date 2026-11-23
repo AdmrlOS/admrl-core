@@ -23,6 +23,7 @@
 package mediaindex
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -90,6 +91,12 @@ type Index struct {
 	// Absent for boards whose image needs none (x86). Standalone builds of
 	// boards that need one are refused in v1 (BoardRequired).
 	BoardRequired bool `json:"board_required,omitempty"`
+
+	// Board is the signed board artifact (updates.BoardArtifact JSON) of an
+	// Admiral board on a shared family image, for the release in System
+	// (Addendum D2.2). Set for such boards; a build with board.dts fetches
+	// its own build board's artifact instead (localmode.Revision).
+	BoardArtifact json.RawMessage `json:"board_artifact,omitempty"`
 
 	Expires time.Time `json:"expires"`
 }

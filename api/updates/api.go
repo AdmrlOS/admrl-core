@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 )
@@ -202,6 +203,52 @@ type BoardArtifact struct {
 	// Nil preserves v1. URLs and KeyID are not part of either signed statement.
 	BootSignature *BoardBootSignature `json:"boot_signature,omitempty" cbor:"11,keyasint,omitempty" bson:"boot_signature,omitempty"`
 	Dispatch      *BoardDispatchTuple `json:"dispatch,omitempty" cbor:"12,keyasint,omitempty" bson:"dispatch,omitempty"`
+	// Dev marks a dev revision (standalone-build Addendum D3.4): installable
+	// only on Dev.Devices and only before Dev.Expires. It is part of the
+	// signed statement (BoardDevStatement), so an agent that does not know
+	// the field computes a different statement and refuses the artifact.
+	Dev *BoardDev `json:"dev,omitempty" cbor:"13,keyasint,omitempty" bson:"dev,omitempty"`
+}
+
+// BoardDev restricts a dev board artifact to named devices and a window.
+type BoardDev struct {
+	Devices []string `json:"devices" cbor:"1,keyasint" bson:"devices"` // sorted, unique, lower-case UUIDs
+	Expires int64    `json:"expires" cbor:"2,keyasint" bson:"expires"` // Unix seconds
+}
+
+// MaxBoardDevDevices bounds BoardDev.Devices.
+const MaxBoardDevDevices = 16
+
+// BoardDevStatement wraps the v1/v2 statement of a dev artifact:
+// "admiral-board-dev/v1\n" + base + "devices=<comma-joined>\nexpires=<n>\n".
+func BoardDevStatement(base []byte, d *BoardDev) []byte {
+	return []byte("admiral-board-dev/v1\n" + string(base) + "devices=" + strings.Join(d.Devices, ",") + "\nexpires=" + strconv.FormatInt(d.Expires, 10) + "\n")
+}
+
+// Covers reports whether the dev artifact may be installed on device at now.
+func (d *BoardDev) Covers(device string, now int64) bool {
+	if d == nil || now >= d.Expires {
+		return false
+	}
+	for _, x := range d.Devices {
+		if x == device {
+			return true
+		}
+	}
+	return false
+}
+
+// Validate checks the dev restriction's shape.
+func (d *BoardDev) Validate() error {
+	if len(d.Devices) == 0 || len(d.Devices) > MaxBoardDevDevices || d.Expires <= 0 {
+		return badField("dev")
+	}
+	for i, x := range d.Devices {
+		if !boardDevUUID.MatchString(x) || (i > 0 && d.Devices[i-1] >= x) {
+			return badField("dev.devices")
+		}
+	}
+	return nil
 }
 
 // BoardBootSignature describes binary OpenPGP RSA/SHA256 over the exact final
@@ -228,11 +275,18 @@ func BoardStatementV2(boardID string, revision uint32, baseTarget, baseVersion, 
 }
 
 // Statement selects v2 when BootSignature is present, otherwise exact legacy v1.
+// A dev artifact wraps it in BoardDevStatement.
 func (a *BoardArtifact) Statement() []byte {
+	var s []byte
 	if b := a.BootSignature; b != nil {
-		return BoardStatementV2(a.BoardID, a.Revision, a.BaseTarget, a.BaseVersion, a.BaseRelease, a.SHA256, a.Size, b.SHA256, b.Size)
+		s = BoardStatementV2(a.BoardID, a.Revision, a.BaseTarget, a.BaseVersion, a.BaseRelease, a.SHA256, a.Size, b.SHA256, b.Size)
+	} else {
+		s = BoardStatement(a.BoardID, a.Revision, a.BaseTarget, a.BaseVersion, a.BaseRelease, a.SHA256, a.Size)
 	}
-	return BoardStatement(a.BoardID, a.Revision, a.BaseTarget, a.BaseVersion, a.BaseRelease, a.SHA256, a.Size)
+	if a.Dev != nil {
+		return BoardDevStatement(s, a.Dev)
+	}
+	return s
 }
 
 // BoardBlacklistKey is the blacklist entry of a rootfs version installed with
@@ -267,9 +321,10 @@ func (g *MigrationGrant) Statement() []byte {
 }
 
 var (
-	boardIDRE   = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
-	lowerHex64  = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	errBadField = errors.New("invalid field")
+	boardIDRE    = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+	boardDevUUID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+	lowerHex64   = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	errBadField  = errors.New("invalid field")
 )
 
 // ValidBoardID reports whether s is a board id (admiral,board-id).
@@ -350,6 +405,11 @@ func (a *BoardArtifact) Validate() error {
 		return badField("signature")
 	case a.KeyID == "":
 		return badField("key_id")
+	}
+	if a.Dev != nil {
+		if err := a.Dev.Validate(); err != nil {
+			return err
+		}
 	}
 	if a.BootSignature != nil {
 		for _, field := range []struct{ name, value string }{

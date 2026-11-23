@@ -27,6 +27,7 @@ package state
 
 import (
 	"encoding/json"
+	"github.com/qdynamicsco/admrl-core/api/localmode"
 	"time"
 
 	"github.com/qdynamicsco/admrl-core/api/container"
@@ -143,6 +144,25 @@ type DeviceState struct {
 	// Telemetry is the telemetry tiers the device sends right now
 	// (desired.Effective.TelemetryTiers). Nil on older agents (all on).
 	Telemetry *TelemetryTiers `json:"telemetry,omitempty" cbor:"34,keyasint,omitempty"`
+	// BoardTry is the last board try on this device (dev board revision,
+	// standalone-build Addendum D3.3): outcome and hardware diff. Nil when
+	// none was tried since the last committed board change.
+	BoardTry *localmode.BoardDiff `json:"boardTry,omitempty" cbor:"35,keyasint,omitempty"`
+	// Local is local mode while the device has no organisation (Addendum
+	// C/D). Nil otherwise and on older agents.
+	Local *LocalMode `json:"local,omitempty" cbor:"36,keyasint,omitempty"`
+}
+
+// LocalMode reports local access of an unclaimed device.
+type LocalMode struct {
+	Enabled     bool   `json:"enabled" cbor:"1,keyasint"`
+	RootKID     string `json:"rootKid" cbor:"2,keyasint,omitempty"`
+	Fingerprint string `json:"fingerprint" cbor:"3,keyasint,omitempty"`
+	Clients     int    `json:"clients" cbor:"4,keyasint,omitempty"` // distinct holder keys seen
+	// LastApply is the last local apply: time, client fingerprint, version.
+	LastApplyAt      time.Time `json:"lastApplyAt,omitempty" cbor:"5,keyasint,omitempty"`
+	LastApplyClient  string    `json:"lastApplyClient,omitempty" cbor:"6,keyasint,omitempty"`
+	LastApplyVersion int       `json:"lastApplyVersion,omitempty" cbor:"7,keyasint,omitempty"`
 }
 
 // Seed identifies the seeded service set (no compose text: the backend

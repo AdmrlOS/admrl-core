@@ -506,3 +506,20 @@ func TestManifestMigrationAndOperationBoard(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestBoardDevStatementBindsDevices(t *testing.T) {
+	a := BoardArtifact{BoardID: "c-1", Revision: 2, BaseTarget: "t", BaseVersion: "v", BaseRelease: "r", SHA256: strings.Repeat("a", 64), Size: 10}
+	base := string(a.Statement())
+	a.Dev = &BoardDev{Devices: []string{"00000000-0000-4000-8000-000000000001"}, Expires: 100}
+	dev := string(a.Statement())
+	if dev == base || !strings.HasPrefix(dev, "admiral-board-dev/v1\n"+base) || !strings.HasSuffix(dev, "devices=00000000-0000-4000-8000-000000000001\nexpires=100\n") {
+		t.Fatalf("dev statement %q", dev)
+	}
+	if !a.Dev.Covers("00000000-0000-4000-8000-000000000001", 99) || a.Dev.Covers("00000000-0000-4000-8000-000000000001", 100) || a.Dev.Covers("00000000-0000-4000-8000-000000000002", 1) {
+		t.Fatal("Covers")
+	}
+	a.Dev.Devices = []string{"b", "a"}
+	if a.Dev.Validate() == nil {
+		t.Fatal("unsorted or bad devices accepted")
+	}
+}
