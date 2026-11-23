@@ -103,6 +103,9 @@ func RequestBytes(method, path string, body []byte, ts int64) []byte {
 // devices of its build without a pairing key. Signed as a build request.
 type ClaimProof struct {
 	DeviceID string `json:"device_id"`
+	// OrgID is the organisation the device is claimed into (signed, so a
+	// captured proof cannot claim into another organisation).
+	OrgID    string `json:"org_id"`
 	Name     string `json:"name,omitempty"`
 	Workload string `json:"workload"` // "keep" (only value in v1)
 }
