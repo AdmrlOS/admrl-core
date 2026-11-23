@@ -62,6 +62,10 @@ type Job struct {
 	// SeedTars are the archive paths; their base names are exactly the
 	// Seed.Archives files, in order.
 	SeedTars []string
+	// PreloadFiles are extra files (name -> content, 0644) written into the
+	// preload directory next to seed.json (IMG MAIN /preload, ISO
+	// /assets/preload), e.g. localmode.RootFileName. Seed media only.
+	PreloadFiles map[string][]byte
 }
 
 // Hooks lets the caller act inside an assembly (board files, Secure Boot).
@@ -124,6 +128,14 @@ func (j *Job) check() error {
 	for name := range j.Files {
 		if !safeFileName(name) || reservedFile[name] {
 			return fmt.Errorf("provisioning file name %q", name)
+		}
+	}
+	if len(j.PreloadFiles) > 0 && j.Seed == nil {
+		return errors.New("preload files without a seed")
+	}
+	for name := range j.PreloadFiles {
+		if !safeFileName(name) || name == desired.SeedFileName || strings.HasSuffix(name, ".tar") {
+			return fmt.Errorf("preload file name %q", name)
 		}
 	}
 	if j.Seed != nil {
@@ -203,7 +215,11 @@ func (j *Job) preload() (map[string][]byte, []string, error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		return map[string][]byte{desired.SeedFileName: data}, j.SeedTars, nil
+		files := map[string][]byte{desired.SeedFileName: data}
+		for name, b := range j.PreloadFiles {
+			files[name] = b
+		}
+		return files, j.SeedTars, nil
 	}
 	return nil, nil, nil
 }

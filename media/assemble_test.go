@@ -367,13 +367,29 @@ func TestJobRefusals(t *testing.T) {
 			j.Seed.Archives[0].Digest = "sha256:xyz"
 			j.SeedTars = tarFor(j.Seed)
 		}, "digest"},
-		"tars without seed":     {func(j *Job) { j.SeedTars = []string{"/x/a.tar"} }, "without a seed"},
-		"tar without workload":  {func(j *Job) { j.WorkloadTar = "/x/a.tar" }, "without a workload"},
-		"bad format":            {func(j *Job) { j.Format = "vhd" }, "format"},
-		"bad policy":            {func(j *Job) { j.InstallPolicy = json.RawMessage(`[]`) }, "install policy"},
-		"no base":               {func(j *Job) { j.Base = "" }, "base"},
-		"reserved extra file":   {func(j *Job) { j.Files = map[string][]byte{"admrl-token": nil} }, "file name"},
-		"agent-like extra file": {func(j *Job) { j.Files = map[string][]byte{"admrl-amd64-v1": nil} }, "file name"},
+		"tars without seed":          {func(j *Job) { j.SeedTars = []string{"/x/a.tar"} }, "without a seed"},
+		"tar without workload":       {func(j *Job) { j.WorkloadTar = "/x/a.tar" }, "without a workload"},
+		"bad format":                 {func(j *Job) { j.Format = "vhd" }, "format"},
+		"bad policy":                 {func(j *Job) { j.InstallPolicy = json.RawMessage(`[]`) }, "install policy"},
+		"no base":                    {func(j *Job) { j.Base = "" }, "base"},
+		"reserved extra file":        {func(j *Job) { j.Files = map[string][]byte{"admrl-token": nil} }, "file name"},
+		"agent-like extra file":      {func(j *Job) { j.Files = map[string][]byte{"admrl-amd64-v1": nil} }, "file name"},
+		"preload files without seed": {func(j *Job) { j.PreloadFiles = map[string][]byte{"local-root.json": nil} }, "without a seed"},
+		"preload file shadows seed.json": {func(j *Job) {
+			j.Seed = okSeed()
+			j.SeedTars = tarFor(j.Seed)
+			j.PreloadFiles = map[string][]byte{desired.SeedFileName: nil}
+		}, "preload file name"},
+		"preload file looks like an archive": {func(j *Job) {
+			j.Seed = okSeed()
+			j.SeedTars = tarFor(j.Seed)
+			j.PreloadFiles = map[string][]byte{"x.tar": nil}
+		}, "preload file name"},
+		"preload file path": {func(j *Job) {
+			j.Seed = okSeed()
+			j.SeedTars = tarFor(j.Seed)
+			j.PreloadFiles = map[string][]byte{"../x.json": nil}
+		}, "preload file name"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			j := base
@@ -513,6 +529,61 @@ func TestToolsIMGSeedPlacement(t *testing.T) {
 	if left, _ := filepath.Glob(filepath.Join(scratch, "*-*")); len(left) != 1 || left[0] != out {
 		t.Fatalf("scratch %v", left)
 	}
+}
+
+// PreloadFiles land next to seed.json on both formats (IMG MAIN /preload,
+// ISO /assets/preload), byte for byte, and nowhere else.
+func TestToolsPreloadFilesPlacement(t *testing.T) {
+	extra := map[string][]byte{"local-root.json": []byte(`{"version":1}`)}
+	agent := filepath.Join(t.TempDir(), "agent")
+	os.WriteFile(agent, []byte("NEW-AGENT"), 0755)
+	t.Run("img", func(t *testing.T) {
+		ti := realBase(t)
+		scratch := t.TempDir()
+		seed, tars := seedFixture(t, t.TempDir())
+		base := filepath.Join(scratch, "base.img")
+		data, _ := os.ReadFile(ti.path)
+		os.WriteFile(base, data, 0600)
+		out, err := Assemble(context.Background(), Job{Format: "img", Base: base, Scratch: scratch, Agent: agent,
+			InstallPolicy: json.RawMessage(`{"version":1}`), Seed: seed, SeedTars: tars, PreloadFiles: extra}, Hooks{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		o := readTestImage(t, out)
+		if _, ok := dataFiles(t, o.parts["DATA"])["local-root.json"]; ok {
+			t.Fatal("preload file on DATA")
+		}
+		restore := t.TempDir()
+		run(t, "btrfs", "restore", extractPart(t, o.parts["MAIN"]), restore)
+		assertPreloadExtra(t, filepath.Join(restore, "preload"), seed, tars, extra)
+	})
+	t.Run("iso", func(t *testing.T) {
+		base := fixtureISO(t)
+		seed, tars := seedFixture(t, t.TempDir())
+		out, err := Assemble(context.Background(), Job{Format: "iso", Base: base, Scratch: t.TempDir(), Agent: agent,
+			InstallPolicy: json.RawMessage(`{"version":1}`), Seed: seed, SeedTars: tars, PreloadFiles: extra}, Hooks{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		assets := extractISO(t, out, "/assets")
+		MakeTreeWritable(assets)
+		if _, err := os.Stat(filepath.Join(assets, "local-root.json")); !os.IsNotExist(err) {
+			t.Fatal("preload file in /assets")
+		}
+		assertPreloadExtra(t, filepath.Join(assets, "preload"), seed, tars, extra)
+	})
+}
+
+func assertPreloadExtra(t *testing.T, dir string, seed *desired.Seed, tars []string, extra map[string][]byte) {
+	t.Helper()
+	for name, want := range extra {
+		got, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || string(got) != string(want) {
+			t.Fatalf("%s = %q, %v", name, got, err)
+		}
+		os.Remove(filepath.Join(dir, name))
+	}
+	assertPreload(t, dir, seed, tars)
 }
 
 // assertPreload checks a preload dir: seed.json (valid, archives filled), one
