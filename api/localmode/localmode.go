@@ -172,11 +172,11 @@ type Revision struct {
 	Dev      bool            `json:"dev"`
 	Devices  []string        `json:"devices,omitempty"`
 	State    string          `json:"state"`
-	Report   json.RawMessage `json:"report,omitempty"` // the validator report (V1..V11), as the dashboard shows it
+	Report   json.RawMessage `json:"report,omitempty" swaggertype:"object"` // the validator report (V1..V11), as the dashboard shows it
 	Expires  *time.Time      `json:"expires,omitempty"`
 	// Artifact is updates.BoardArtifact JSON; BootSignatureB64 / DTBB64 are
 	// never inlined (URLs inside Artifact).
-	Artifact json.RawMessage `json:"artifact,omitempty"`
+	Artifact json.RawMessage `json:"artifact,omitempty" swaggertype:"object"`
 }
 
 // DevRevisionTTL is the install window of a dev revision.
