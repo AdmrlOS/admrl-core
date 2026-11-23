@@ -231,10 +231,15 @@ type Response struct {
 	Body  []byte `cbor:"body,omitempty"`
 }
 
-// Apply is the body of OpApply. Compose is the resolved compose file (the
-// CLI resolves includes, env and file binds exactly like admrl build);
-// Network/Hostname optional. DryRun returns the diff without applying.
+// Apply is the body of OpApply. The CLI translates the compose file exactly
+// like admrl build (includes, env and file binds inlined, compose module
+// translate): Services is the resulting container.ServiceSet JSON the
+// device validates and runs (ServiceSet.Validate, host-access checks), and
+// Compose its resolved text, kept as the seed compose so a claim with keep
+// imports what runs. Network/Hostname optional; an empty Services keeps the
+// running set. DryRun returns the diff without applying.
 type Apply struct {
+	Services []byte `cbor:"services,omitempty"`
 	Compose  string `cbor:"compose,omitempty"`
 	Network  []byte `cbor:"network,omitempty"` // network.NetworkConfiguration JSON
 	Hostname string `cbor:"hostname,omitempty"`

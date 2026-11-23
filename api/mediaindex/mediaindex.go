@@ -97,6 +97,10 @@ type Index struct {
 	// (Addendum D2.2). Set for such boards; a build with board.dts fetches
 	// its own build board's artifact instead (localmode.Revision).
 	BoardArtifact json.RawMessage `json:"board_artifact,omitempty"`
+	// BoardSDK is the release-signed DT SDK of the release (family images
+	// only), for `admrl board check` and build-board compiles: the same
+	// tarball the board-compiler and board-signer run.
+	BoardSDK *Artifact `json:"board_sdk,omitempty"`
 
 	Expires time.Time `json:"expires"`
 }
