@@ -135,15 +135,23 @@ type BuildBoard struct {
 	Name    string `json:"name"`
 }
 
-// RevisionMeta is the JSON part ("meta") of POST .../revisions; the
-// "source" part is the source tar (custom board upload rules).
+// SourceFile is one DTS/DTSI file of a revision (the custom board upload
+// shape: path relative to the folder, text content).
+type SourceFile struct {
+	Path    string `json:"path"`
+	Content string `json:"content"`
+}
+
+// RevisionMeta is the body of POST .../revisions: the source, as the custom
+// board revision upload takes it (mode dts, same size and path rules).
 type RevisionMeta struct {
 	// Dev marks a dev revision bound to Devices (Addendum D3.4).
 	Dev     bool     `json:"dev"`
 	Devices []string `json:"devices,omitempty"`
-	// SourceDTB is the top-level DTS in the tar (default "board.dts").
-	SourceDTB    string   `json:"source_dtb,omitempty"`
-	ExtraModules []string `json:"extra_modules,omitempty"`
+	// TopLevel is the top-level DTS among Files.
+	TopLevel     string       `json:"top_level"`
+	Files        []SourceFile `json:"files"`
+	ExtraModules []string     `json:"extra_modules,omitempty"`
 }
 
 // Revision states.
