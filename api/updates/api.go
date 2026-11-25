@@ -114,6 +114,12 @@ type UpdateFile struct {
 // FileKindAuthenticode is UpdateFile.Kind for an org Authenticode signature.
 const FileKindAuthenticode = "authenticode"
 
+// ComponentMCUFirmware is UpdateOperation.Component for a microcontroller
+// agent's signed MCUboot application image (URL/SHA256/Version). The device
+// writes it into the inactive slot, test-boots it and confirms it only after
+// it reconnects; MCUboot verifies the image signature itself.
+const ComponentMCUFirmware = "mcu-firmware"
+
 // FileDelta is a zstd --patch-from patch from BaseSHA256 to the enclosing
 // UpdateFile's SHA256. Signature is a DER CMS signature over
 // DeltaStatement(...), made by the release builder's verity signing key.
