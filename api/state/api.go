@@ -750,4 +750,14 @@ type Heartbeat struct {
 	// so the backend can see drift without a pull and nudge only devices
 	// that are behind.
 	DesiredRevision string `json:"desired_rev,omitempty"`
+	// NextCheckInSeconds is the longest this device may go without a heartbeat
+	// while healthy: a device that loses its uplink by design (phone relay out
+	// of range, scheduled Wi-Fi window over) is back within this. The backend
+	// shows it asleep, not offline, until then. Zero (every always-connected
+	// agent) means no promise.
+	NextCheckInSeconds int `json:"next_checkin_s,omitempty"`
+	// Link is the uplink carrying this session: "wifi", "ethernet",
+	// "cellular" or "ble-relay" (Noise tunnels through the owner's phone).
+	// Empty: not reported.
+	Link string `json:"link,omitempty"`
 }
