@@ -643,18 +643,24 @@ const (
 	ConditionUnknown = "Unknown"
 
 	// Device-reported.
-	ConditionConverged       = "Converged"     // applied bundle == last accepted bundle
-	ConditionWorkloadReady   = "WorkloadReady" // container RUNNING and not crashing
-	ConditionStorageOK       = "StorageOK"     // every Filesystem Level == ok and mount modes as expected
-	ConditionTimeSynced      = "TimeSynced"
-	ConditionUpdateTrial     = "UpdateTrial"  // True while a trial is pending
-	ConditionDegradedLink    = "DegradedLink" // True while on wss fallback or instability > 0
-	ConditionDiagnostics     = "DiagnosticsMode"
-	ConditionLocalOverride   = "LocalOverride"   // True while a LocalOverride is in effect
-	ConditionDevSession      = "DevSession"      // True while a developer session holds the device
-	ConditionServicesHealthy = "ServicesHealthy" // no supervised service is flapping, unstable, restarting or unsupervised
-	ConditionIntegrityOK     = "IntegrityOK"     // last scrub of every target passed (Unknown before the first pass)
-	ConditionCertsValid      = "CertsValid"      // no reported certificate is expired or about to expire
+	ConditionConverged = "Converged" // applied bundle == last accepted bundle
+	// ConditionControlTLSUnverified is True while the device's connection to
+	// the control plane is not TLS-verified (ignore_tls with a certificate
+	// that does not chain to the pinned roots), or while it refused or kept
+	// back data for that reason. Reasons: VerificationSkipped,
+	// VerificationRefused, AccessKeysKept. Absent otherwise.
+	ConditionControlTLSUnverified = "ControlTLSUnverified"
+	ConditionWorkloadReady        = "WorkloadReady" // container RUNNING and not crashing
+	ConditionStorageOK            = "StorageOK"     // every Filesystem Level == ok and mount modes as expected
+	ConditionTimeSynced           = "TimeSynced"
+	ConditionUpdateTrial          = "UpdateTrial"  // True while a trial is pending
+	ConditionDegradedLink         = "DegradedLink" // True while on wss fallback or instability > 0
+	ConditionDiagnostics          = "DiagnosticsMode"
+	ConditionLocalOverride        = "LocalOverride"   // True while a LocalOverride is in effect
+	ConditionDevSession           = "DevSession"      // True while a developer session holds the device
+	ConditionServicesHealthy      = "ServicesHealthy" // no supervised service is flapping, unstable, restarting or unsupervised
+	ConditionIntegrityOK          = "IntegrityOK"     // last scrub of every target passed (Unknown before the first pass)
+	ConditionCertsValid           = "CertsValid"      // no reported certificate is expired or about to expire
 
 	// Backend-added.
 	ConditionOnline = "Online"

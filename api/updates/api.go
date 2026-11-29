@@ -59,6 +59,9 @@ type SystemHeader struct {
 	// accepts UpdateManifest.Migration. A backend never sends either to an
 	// agent that does not report it.
 	BoardAware bool `json:"board_aware,omitempty" cbor:"10,keyasint,omitempty"`
+	// ReleaseAware: the agent verifies UpdateOperation.Releases. A backend
+	// never sends Releases to an agent that does not report it.
+	ReleaseAware bool `json:"release_aware,omitempty" cbor:"11,keyasint,omitempty"`
 }
 
 type SystemState struct {
@@ -177,6 +180,10 @@ type UpdateOperation struct {
 	Board              *BoardArtifact      `json:"board,omitempty" cbor:"12,keyasint,omitempty"`
 	BoardDispatch      *BoardDispatch      `json:"board_dispatch,omitempty" cbor:"13,keyasint,omitempty"`
 	HistoricalOriginal *HistoricalOriginal `json:"historical_original,omitempty" cbor:"14,keyasint,omitempty"`
+
+	// Releases are the signed manifests that cover this operation's content.
+	// An agent that knows the field refuses content no verified manifest lists.
+	Releases []SignedRelease `json:"releases,omitempty" cbor:"15,keyasint,omitempty"`
 }
 
 // BoardFile is the fixed slot path of the board-supplied device tree.
