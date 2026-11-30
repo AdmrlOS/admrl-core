@@ -124,6 +124,43 @@ type Kit struct {
 	Adjustments []Adjustment `json:"adjustments,omitempty"`
 	Excluded    []string     `json:"excluded,omitempty"` // paths left out of the capture by request
 	Systemd     bool         `json:"systemd"`
+	// Firmware is set on Jetson captures only (nil elsewhere, so x86 kits
+	// stay byte-identical). Restore refuses when the running firmware's L4T
+	// major or minor differs.
+	Firmware *Firmware `json:"firmware,omitempty"`
+}
+
+// PlatformTegra234 is Firmware.Platform for Jetson Orin (Tegra234) boards.
+const PlatformTegra234 = "tegra234"
+
+// Firmware records the boot firmware the captured OS ran on.
+type Firmware struct {
+	Platform    string `json:"platform"`    // PlatformTegra234
+	L4TRelease  string `json:"l4tRelease"`  // "39.2.1", from ESRTVersion
+	ESRTVersion uint32 `json:"esrtVersion"` // ESRT entry fw_version, e.g. 0x270201
+}
+
+// L4TFromESRT decodes a Jetson ESRT fw_version (0xMMmmpp) into the L4T
+// release: 0x270201 is 39.2.1.
+func L4TFromESRT(v uint32) (major, minor, patch int) {
+	return int(v>>16) & 0xff, int(v>>8) & 0xff, int(v) & 0xff
+}
+
+// L4TString formats L4TFromESRT(v) as "major.minor.patch".
+func L4TString(v uint32) string {
+	a, b, c := L4TFromESRT(v)
+	return fmt.Sprintf("%d.%d.%d", a, b, c)
+}
+
+// L4TCompatible reports whether firmware ESRT version v may boot an image
+// built for L4T release rel ("39.2.1" or "39.2"): major and minor must match.
+func L4TCompatible(v uint32, rel string) bool {
+	a, b, _ := L4TFromESRT(v)
+	var ra, rb int
+	if n, err := fmt.Sscanf(rel, "%d.%d", &ra, &rb); err != nil || n != 2 {
+		return false
+	}
+	return a == ra && b == rb
 }
 
 var (
@@ -199,6 +236,14 @@ func (k Kit) Validate() error {
 	if k.ESP != 0 {
 		if _, ok := byIndex[k.ESP]; !ok {
 			return fmt.Errorf("esp: partition %d not in the table", k.ESP)
+		}
+	}
+	if f := k.Firmware; f != nil {
+		if f.Platform != PlatformTegra234 || k.Arch != "arm64" {
+			return fmt.Errorf("firmware: platform %q on %s not supported", f.Platform, k.Arch)
+		}
+		if f.ESRTVersion == 0 || f.L4TRelease != L4TString(f.ESRTVersion) {
+			return fmt.Errorf("firmware: l4tRelease %q does not match esrtVersion %#x", f.L4TRelease, f.ESRTVersion)
 		}
 	}
 	for i, a := range k.Adjustments {

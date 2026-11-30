@@ -689,6 +689,7 @@ const (
 	BootReasonFactoryReset      = "factory_reset"   // wipe or unpair
 	BootReasonAgentFatal        = "agent_fatal"     // logger.Fatal crash dump
 	BootReasonUnclean           = "unclean"         // nothing recorded: power loss or kernel panic
+	BootReasonKexec             = "kexec"           // nothing recorded, but this kernel was started by kexec_file_load
 	BootReasonRollback          = "rollback"        // slot rollback by the bootloader
 	BootReasonManualRollback    = "manual_rollback" // operator-requested slot rollback
 )

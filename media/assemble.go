@@ -1,6 +1,7 @@
 package media
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -66,6 +67,31 @@ type Job struct {
 	// preload directory next to seed.json (IMG MAIN /preload, ISO
 	// /assets/preload), e.g. localmode.RootFileName. Seed media only.
 	PreloadFiles map[string][]byte
+
+	// BoardFiles are the verified board files of an ISO board build (name ->
+	// content, 0644), written into /assets after the agent: exactly the
+	// BoardFileNames set, which an IMG board build writes into each boot
+	// slot. ISO only; nil writes none. A base whose /assets already holds a
+	// board file is refused, and every file is read back from the output.
+	BoardFiles map[string][]byte
+}
+
+// BoardFileNames is the complete board file set of a board build.
+var BoardFileNames = []string{"board.dtb", "board.dtb.sig", "board-artifact-v2.json", "admrl-dtb.path", "admrl-dtb.path.sig", "board-dispatch-v1.json"}
+
+// isBoardFileName reports a name the installer treats as a board file
+// (case-insensitive): any *.dtb or *.dtb.sig and the record/selector names.
+func isBoardFileName(name string) bool {
+	n := strings.ToLower(name)
+	if strings.HasSuffix(n, ".dtb") || strings.HasSuffix(n, ".dtb.sig") {
+		return true
+	}
+	for _, b := range BoardFileNames {
+		if n == b {
+			return true
+		}
+	}
+	return false
 }
 
 // Hooks lets the caller act inside an assembly (board files, Secure Boot).
@@ -141,6 +167,24 @@ func (j *Job) check() error {
 	if j.Seed != nil {
 		if _, err := seedJSON(j.Seed, j.SeedTars); err != nil {
 			return err
+		}
+	}
+	if j.BoardFiles != nil {
+		if j.Format != "iso" {
+			return errors.New("board files in /assets are ISO only")
+		}
+		if len(j.BoardFiles) != len(BoardFileNames) {
+			return fmt.Errorf("board files must be exactly %v", BoardFileNames)
+		}
+		for _, name := range BoardFileNames {
+			if len(j.BoardFiles[name]) == 0 {
+				return fmt.Errorf("board file %s missing or empty", name)
+			}
+		}
+		for name := range j.Files {
+			if isBoardFileName(name) {
+				return fmt.Errorf("provisioning file name %q is a board file", name)
+			}
 		}
 	}
 	return nil
@@ -409,11 +453,37 @@ func assembleISO(ctx context.Context, j Job, h Hooks) (string, error) {
 		return "", err
 	}
 
+	// The x86 repack re-creates the hybrid El Torito records from
+	// isolinux/isolinux.bin. A base without it whose own bytes carry no boot
+	// records (arm64 installer media) is repacked as a plain ISO9660 volume,
+	// but only for an arm64 board job (BoardFiles). Anything else takes the hybrid path exactly as before.
+	plain := false
+	if _, err := os.Lstat(filepath.Join(extractDir, "isolinux", "isolinux.bin")); errors.Is(err, fs.ErrNotExist) && len(j.BoardFiles) > 0 {
+		if plain, err = isoBootless(isoPath); err != nil {
+			return "", err
+		}
+	}
+
 	// 2. Inject files into ISO /assets
 	h.logf("Injecting configs into ISO assets...")
 	assetsDir := filepath.Join(extractDir, "assets")
 	if err := os.MkdirAll(assetsDir, 0755); err != nil {
 		return "", err
+	}
+	if j.BoardFiles != nil {
+		if !plain {
+			return "", errors.New("board files need a base ISO without boot records")
+		}
+		// Like a boot slot: a base that already carries board files is refused.
+		entries, err := os.ReadDir(assetsDir)
+		if err != nil {
+			return "", err
+		}
+		for _, e := range entries {
+			if isBoardFileName(e.Name()) {
+				return "", fmt.Errorf("base ISO /assets already holds %s", e.Name())
+			}
+		}
 	}
 	if err := j.stage(assetsDir, h); err != nil {
 		return "", err
@@ -444,9 +514,29 @@ func assembleISO(ctx context.Context, j Job, h Hooks) (string, error) {
 	if err := InjectAgent(ctx, assetsDir, j.Agent); err != nil {
 		return "", fmt.Errorf("failed to inject %s to assets: %w", j.Agent, err)
 	}
+	for _, name := range BoardFileNames {
+		if data, ok := j.BoardFiles[name]; ok {
+			if err := os.WriteFile(filepath.Join(assetsDir, name), data, 0644); err != nil {
+				return "", err
+			}
+		}
+	}
 
 	// 3. Rebuild ISO
 	h.logf("Rebuilding ISO...")
+	if plain {
+		if err := runXorriso(ctx, "-as", "mkisofs", "-r", "-J", "-iso-level", "3", "-full-iso9660-filenames",
+			"-volid", "ADMIRAL_ISO", "-output", outISO, extractDir); err != nil {
+			os.Remove(outISO)
+			return "", err
+		}
+		if err := readBackISOBoardFiles(ctx, outISO, j.BoardFiles, j.Scratch); err != nil {
+			os.Remove(outISO)
+			return "", err
+		}
+		h.logf("ISO rebuilt successfully (no boot records): %s", outISO)
+		return outISO, nil
+	}
 	// Locate or extract isohdpfx MBR bootstrap code
 	isohdpfxBin := filepath.Join(extractDir, "isohdpfx.bin")
 	found := false
@@ -515,6 +605,81 @@ func assembleISO(ctx context.Context, j Job, h Hooks) (string, error) {
 	}
 	h.logf("ISO rebuilt successfully: %s", outISO)
 	return outISO, nil
+}
+
+func runXorriso(ctx context.Context, args ...string) error {
+	if output, err := exec.CommandContext(ctx, "xorriso", args...).CombinedOutput(); err != nil {
+		return fmt.Errorf("rebuild failed: %w, output: %s", err, string(output))
+	}
+	return nil
+}
+
+// isoBootless reports whether iso is an ISO9660 volume without boot records:
+// an all-zero system area (no MBR, GPT or hybrid boot code) and no El Torito
+// boot record among its volume descriptors. A file it cannot read as ISO9660
+// is not bootless (false, nil): such a base keeps the hybrid path.
+func isoBootless(iso string) (bool, error) {
+	const sector, systemArea = 2048, 16 * 2048
+	f, err := os.Open(iso)
+	if err != nil {
+		return false, fmt.Errorf("failed to open source ISO: %w", err)
+	}
+	defer f.Close()
+	buf := make([]byte, systemArea)
+	if _, err := io.ReadFull(f, buf); err != nil {
+		return false, nil
+	}
+	for _, b := range buf {
+		if b != 0 {
+			return false, nil
+		}
+	}
+	primary := false
+	vd := make([]byte, sector)
+	for i := 0; i < 64; i++ {
+		if _, err := io.ReadFull(f, vd); err != nil || string(vd[1:6]) != "CD001" {
+			return false, nil
+		}
+		switch vd[0] {
+		case 0: // El Torito boot record
+			return false, nil
+		case 1:
+			primary = true
+		case 255:
+			return primary, nil
+		}
+	}
+	return false, nil
+}
+
+// readBackISOBoardFiles extracts each board file from the output ISO's
+// /assets and compares it byte for byte with what was written.
+func readBackISOBoardFiles(ctx context.Context, iso string, files map[string][]byte, scratch string) error {
+	if len(files) == 0 {
+		return nil
+	}
+	dir, err := os.MkdirTemp(scratch, "iso-board-")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		_ = MakeTreeWritable(dir)
+		os.RemoveAll(dir)
+	}()
+	args := []string{"-osirrox", "on", "-indev", iso}
+	for _, name := range BoardFileNames {
+		args = append(args, "-extract", "/assets/"+name, filepath.Join(dir, name))
+	}
+	if output, err := exec.CommandContext(ctx, "xorriso", args...).CombinedOutput(); err != nil {
+		return fmt.Errorf("board file readback failed: %w, output: %s", err, string(output))
+	}
+	for _, name := range BoardFileNames {
+		got, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil || !bytes.Equal(got, files[name]) {
+			return fmt.Errorf("%s: ISO board readback mismatch", name)
+		}
+	}
+	return nil
 }
 
 // AgentRemovable reports whether an admrl-* name in DATA or assets is an

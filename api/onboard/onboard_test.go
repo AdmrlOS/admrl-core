@@ -106,6 +106,21 @@ func TestKitValidateRejects(t *testing.T) {
 		"adjust kind":    func(k *Kit) { k.Adjustments[0].Kind = "edited" },
 		"adjust escape":  func(k *Kit) { k.Adjustments[0].Original = "originals/../../etc/shadow" },
 		"adjust outside": func(k *Kit) { k.Adjustments[0].Original = "/etc/shadow" },
+		"fw platform": func(k *Kit) {
+			k.Arch = "arm64"
+			k.Firmware = &Firmware{Platform: "tegra194", L4TRelease: "39.2.1", ESRTVersion: 0x270201}
+		},
+		"fw on amd64": func(k *Kit) {
+			k.Firmware = &Firmware{Platform: PlatformTegra234, L4TRelease: "39.2.1", ESRTVersion: 0x270201}
+		},
+		"fw mismatch": func(k *Kit) {
+			k.Arch = "arm64"
+			k.Firmware = &Firmware{Platform: PlatformTegra234, L4TRelease: "36.4.0", ESRTVersion: 0x270201}
+		},
+		"fw zero": func(k *Kit) {
+			k.Arch = "arm64"
+			k.Firmware = &Firmware{Platform: PlatformTegra234, L4TRelease: "0.0.0"}
+		},
 	}
 	for name, mut := range cases {
 		k := fixtureKit()
