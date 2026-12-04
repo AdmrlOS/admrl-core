@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/qdynamicsco/admrl-core/sigverify"
 )
 
 // Message is the top-level envelope for all update protocol interactions.
@@ -221,6 +223,8 @@ type BoardArtifact struct {
 	// signed statement (BoardDevStatement), so an agent that does not know
 	// the field computes a different statement and refuses the artifact.
 	Dev *BoardDev `json:"dev,omitempty" cbor:"13,keyasint,omitempty" bson:"dev,omitempty"`
+	// Signatures is the algorithm-tagged list over Statement() (sigverify).
+	Signatures []sigverify.Sig `json:"signatures,omitempty" cbor:"14,keyasint,omitempty" bson:"signatures,omitempty"`
 }
 
 // BoardDev restricts a dev board artifact to named devices and a window.
@@ -320,6 +324,8 @@ type MigrationGrant struct {
 	Expires    int64  `json:"expires" cbor:"5,keyasint"`
 	KeyID      string `json:"key_id" cbor:"6,keyasint"`
 	Signature  []byte `json:"signature" cbor:"7,keyasint"`
+	// Signatures is the algorithm-tagged list over Statement() (sigverify).
+	Signatures []sigverify.Sig `json:"signatures,omitempty" cbor:"8,keyasint,omitempty"`
 }
 
 // MigrationStatement is the exact byte string a MigrationGrant signature covers.

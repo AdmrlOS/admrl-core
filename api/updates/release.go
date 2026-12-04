@@ -3,6 +3,8 @@ package updates
 import (
 	"encoding/json"
 	"fmt"
+
+	"github.com/qdynamicsco/admrl-core/sigverify"
 )
 
 // ReleaseManifestSchema is the schema string of a signed release manifest.
@@ -13,15 +15,44 @@ const (
 	MaxSignedReleases = 8
 	// MaxSignedReleaseSize bounds SignedRelease.Manifest in bytes.
 	MaxSignedReleaseSize = 1 << 20
+	// MaxSignedReleaseSigs bounds SignedRelease.Signatures.
+	MaxSignedReleaseSigs = 16
+	// MaxSignedReleaseSigBytes bounds SigBytes() of one release.
+	MaxSignedReleaseSigBytes = 64 << 10
 )
 
 // SignedRelease is one build-server-signed release manifest, exactly as
 // published (admiral.system-manifest/v1 JSON). Signature is Ed25519 over
-// Manifest by KeyID.
+// Manifest by KeyID, kept for agents that predate Signatures. Signatures is
+// the algorithm-tagged list over Manifest (sigverify). LogProof is the
+// release log inclusion proof, opaque here.
 type SignedRelease struct {
-	Manifest  []byte `json:"manifest" cbor:"1,keyasint"`
-	Signature []byte `json:"signature" cbor:"2,keyasint"`
-	KeyID     string `json:"key_id" cbor:"3,keyasint"`
+	Manifest   []byte          `json:"manifest" cbor:"1,keyasint"`
+	Signature  []byte          `json:"signature" cbor:"2,keyasint"`
+	KeyID      string          `json:"key_id" cbor:"3,keyasint"`
+	Signatures []sigverify.Sig `json:"signatures,omitempty" cbor:"4,keyasint,omitempty"`
+	LogProof   []byte          `json:"log_proof,omitempty" cbor:"5,keyasint,omitempty"`
+}
+
+// SigBytes is the size budget MaxSignedReleaseSigBytes applies to: the bytes
+// of every entry of Signatures plus LogProof.
+func (r *SignedRelease) SigBytes() int {
+	n := len(r.LogProof)
+	for _, s := range r.Signatures {
+		n += len(s.Sig)
+	}
+	return n
+}
+
+func cloneSigs(s []sigverify.Sig) []sigverify.Sig {
+	if s == nil {
+		return nil
+	}
+	c := make([]sigverify.Sig, len(s))
+	for i, x := range s {
+		c[i] = sigverify.Sig{Alg: x.Alg, KeyID: x.KeyID, Sig: append([]byte(nil), x.Sig...)}
+	}
+	return c
 }
 
 // ReleaseManifestView is the part of a signed release manifest a device
@@ -32,7 +63,9 @@ type ReleaseManifestView struct {
 	Target       string `json:"target,omitempty"`
 	Architecture string `json:"architecture"`
 	Version      string `json:"version"`
-	Files        []struct {
+	// Sequence orders releases of one train; 0 when absent.
+	Sequence uint64 `json:"sequence"`
+	Files    []struct {
 		Path   string `json:"path"`
 		SHA256 string `json:"sha256"`
 	} `json:"files"`

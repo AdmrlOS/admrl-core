@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/qdynamicsco/admrl-core/sigverify"
 )
 
 // Developer-unlock scopes. Only DevUnlockScopeUnsigned changes agent behaviour
@@ -27,6 +29,8 @@ type DevUnlockGrant struct {
 	Expires   int64    `json:"expires" cbor:"4,keyasint"`
 	KeyID     string   `json:"key_id" cbor:"5,keyasint"`
 	Signature []byte   `json:"signature" cbor:"6,keyasint"`
+	// Signatures is the algorithm-tagged list over Statement() (sigverify).
+	Signatures []sigverify.Sig `json:"signatures,omitempty" cbor:"7,keyasint,omitempty"`
 }
 
 // DevUnlockStatement is the exact byte string a DevUnlockGrant signature
