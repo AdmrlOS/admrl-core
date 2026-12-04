@@ -176,7 +176,13 @@ func (s *KeySet) threshold(msg []byte, sigs []sigverify.Sig) ([]string, bool) {
 // whoever delivers it (C2), and a caller holding the chain from version 1
 // walks it with VerifyNext instead.
 func VerifyFirst(doc []byte, sigs []sigverify.Sig) (*KeySet, error) {
-	if err := sigShape(sigs, MaxSigs); err != nil {
+	return verifyFirst(doc, sigs, MaxSigs)
+}
+
+// verifyFirst is VerifyFirst with a signature bound: Advance pins the last
+// element of a chain, whose list may hold a rotation's 2 x MaxSigs.
+func verifyFirst(doc []byte, sigs []sigverify.Sig, max int) (*KeySet, error) {
+	if err := sigShape(sigs, max); err != nil {
 		return nil, err
 	}
 	s, err := ParseKeySet(doc)

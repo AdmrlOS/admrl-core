@@ -229,7 +229,11 @@ var (
 // parseCBOR decodes data into v strictly and refuses it unless core
 // deterministic encoding of v gives exactly data.
 func parseCBOR(data []byte, v any) error {
-	if err := decMode.Unmarshal(data, v); err != nil {
+	return parseCBORWith(decMode, data, v)
+}
+
+func parseCBORWith(dm cbor.DecMode, data []byte, v any) error {
+	if err := dm.Unmarshal(data, v); err != nil {
 		return malformed("%v", err)
 	}
 	again, err := encMode.Marshal(v)

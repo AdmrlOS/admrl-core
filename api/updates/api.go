@@ -39,6 +39,11 @@ type UpdateManifestResponse struct {
 	// only to agents that advertise desired.FeatureEnvelope. Absent: no
 	// change. Readers without the field ignore it.
 	EnvelopeIssuer *envelope.IssuerDelivery `json:"envelope_issuer,omitempty" cbor:"4,keyasint,omitempty"`
+	// OrgControl is the CBOR of an orgcontrol.Chain (customer-held control),
+	// sent only for a fleet with an organisation key set. The device takes
+	// it on its own signatures (orgcontrol.Advance). Absent: no change.
+	// Readers without the field ignore it.
+	OrgControl []byte `json:"org_control,omitempty" cbor:"5,keyasint,omitempty"`
 }
 
 type StateRequest struct {
