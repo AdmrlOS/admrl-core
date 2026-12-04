@@ -105,6 +105,26 @@ type NetworkPolicy struct {
 	// control plane included, is verified as if ignore_tls were unset.
 	// Default false: ignore_tls skips verification for every host, as before.
 	IgnoreTLSProxyOnly *bool `json:"ignoreTLSProxyOnly,omitempty" yaml:"ignoreTLSProxyOnly,omitempty" cbor:"1,keyasint,omitempty"`
+	// HubPQ selects the pinned hub certificate (specs/nats-hub-pq.md N-D4):
+	// HubPQPrefer tries the pinned server name and falls back, HubPQRequire
+	// does not fall back. Empty (default): the agent's compiled default.
+	HubPQ string `json:"hubPQ,omitempty" yaml:"hubPQ,omitempty" cbor:"2,keyasint,omitempty"`
+}
+
+// NetworkPolicy.HubPQ values.
+const (
+	HubPQOff     = "off"
+	HubPQPrefer  = "prefer"
+	HubPQRequire = "require"
+)
+
+// HubPQServerName is the TLS server name under which the hub serves its
+// ML-DSA-87 certificate. A label, not a DNS name: the agent dials the hub
+// addresses it has and asks for this name.
+const HubPQServerName = "hub.pq.admiral"
+
+func validHubPQ(v string) bool {
+	return v == "" || v == HubPQOff || v == HubPQPrefer || v == HubPQRequire
 }
 
 // EdgeWirePolicy: EdgeWire listener admission limits.
@@ -470,6 +490,9 @@ func (p *DevicePolicy) Validate() []PolicyIssue {
 	if r := p.RegistryProxy; r != nil && !r.Mode.Valid() {
 		out = append(out, PolicyIssue{"registryProxy.mode", fmt.Sprintf("must be one of %q, %q, %q", RegistryProxyOff, RegistryProxyAuto, RegistryProxyAlways)})
 	}
+	if n := p.Network; n != nil && !validHubPQ(n.HubPQ) {
+		out = append(out, PolicyIssue{"network.hubPQ", fmt.Sprintf("must be empty or one of %q, %q, %q", HubPQOff, HubPQPrefer, HubPQRequire)})
+	}
 	if i := p.Identity; i != nil && i.Rekey != "" && i.Rekey != IdentityRekeyMLDSA87 {
 		out = append(out, PolicyIssue{"identity.rekey", fmt.Sprintf("must be empty or %q", IdentityRekeyMLDSA87)})
 	}
@@ -484,7 +507,7 @@ func (p *DevicePolicy) IsZero() bool {
 		(p.Maintenance == nil || p.Maintenance.isZero()) &&
 		(p.RegistryProxy == nil || p.RegistryProxy.Mode == "") &&
 		(p.EdgeWire == nil || *p.EdgeWire == EdgeWirePolicy{}) &&
-		(p.Network == nil || p.Network.IgnoreTLSProxyOnly == nil) &&
+		(p.Network == nil || p.Network.IgnoreTLSProxyOnly == nil && p.Network.HubPQ == "") &&
 		(p.Identity == nil || p.Identity.Rekey == "")
 }
 
@@ -602,9 +625,17 @@ func Resolve(layers ...*DevicePolicy) *DevicePolicy {
 			pickI(&o.MaxStdio, w.MaxStdio)
 			pickD(&o.AcceptTimeout, w.AcceptTimeout)
 		}
-		if n := l.Network; n != nil && n.IgnoreTLSProxyOnly != nil {
-			v := *n.IgnoreTLSProxyOnly
-			out.Network = &NetworkPolicy{IgnoreTLSProxyOnly: &v}
+		if n := l.Network; n != nil && (n.IgnoreTLSProxyOnly != nil || n.HubPQ != "") {
+			if out.Network == nil {
+				out.Network = &NetworkPolicy{}
+			}
+			if n.IgnoreTLSProxyOnly != nil {
+				v := *n.IgnoreTLSProxyOnly
+				out.Network.IgnoreTLSProxyOnly = &v
+			}
+			if n.HubPQ != "" {
+				out.Network.HubPQ = n.HubPQ
+			}
 		}
 		if i := l.Identity; i != nil && i.Rekey != "" {
 			out.Identity = &IdentityPolicy{Rekey: i.Rekey}
@@ -676,6 +707,9 @@ type Effective struct {
 
 	// IgnoreTLSProxyOnly: see NetworkPolicy. False when unset.
 	IgnoreTLSProxyOnly bool
+
+	// HubPQ: see NetworkPolicy. Empty when unset or invalid.
+	HubPQ string
 
 	// IdentityRekey: see IdentityPolicy. Empty when unset or invalid.
 	IdentityRekey string
@@ -839,6 +873,13 @@ func EffectiveOf(p *DevicePolicy) Effective {
 	e.UpdateOpenJitter = e.dur(m.UpdateOpenJitter, LimitUpdateOpenJitter)
 
 	e.IgnoreTLSProxyOnly = p != nil && p.Network != nil && p.Network.IgnoreTLSProxyOnly != nil && *p.Network.IgnoreTLSProxyOnly
+	if p != nil && p.Network != nil && p.Network.HubPQ != "" {
+		if validHubPQ(p.Network.HubPQ) {
+			e.HubPQ = p.Network.HubPQ
+		} else {
+			e.Clamped = append(e.Clamped, "network.hubPQ")
+		}
+	}
 	if p != nil && p.Identity != nil && p.Identity.Rekey != "" {
 		if p.Identity.Rekey == IdentityRekeyMLDSA87 {
 			e.IdentityRekey = p.Identity.Rekey
@@ -938,7 +979,7 @@ func (e Effective) Policy() *DevicePolicy {
 			MaxStdio:      i(e.EdgeWireMaxStdio),
 			AcceptTimeout: DurationOf(e.EdgeWireAcceptTimeout),
 		},
-		Network:  &NetworkPolicy{IgnoreTLSProxyOnly: &e.IgnoreTLSProxyOnly},
+		Network:  &NetworkPolicy{IgnoreTLSProxyOnly: &e.IgnoreTLSProxyOnly, HubPQ: e.HubPQ},
 		Identity: id,
 	}
 }

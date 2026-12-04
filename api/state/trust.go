@@ -27,6 +27,21 @@ type Trust struct {
 	Secret *SecretTrust `json:"secret,omitempty" cbor:"7,keyasint,omitempty"`
 	// Identity is the hybrid identity key in use; nil when none.
 	Identity *IdentityTrust `json:"identity,omitempty" cbor:"8,keyasint,omitempty"`
+	// Hub is how the hub connection is authenticated; nil when the pinned
+	// hub certificate is off.
+	Hub *HubTrust `json:"hub,omitempty" cbor:"9,keyasint,omitempty"`
+}
+
+// HubTrust summarises the pinned hub certificate (desired.NetworkPolicy.HubPQ).
+type HubTrust struct {
+	// Mode is the mode in force: "prefer" or "require".
+	Mode string `json:"mode" cbor:"1,keyasint"`
+	// Pinned: the live hub connection verified the pinned certificate.
+	Pinned bool `json:"pinned,omitempty" cbor:"2,keyasint,omitempty"`
+	// Group is the key-exchange group the live connection negotiated.
+	Group string `json:"group,omitempty" cbor:"3,keyasint,omitempty"`
+	// EverPinned: some earlier connection of this device was pinned.
+	EverPinned bool `json:"everPinned,omitempty" cbor:"4,keyasint,omitempty"`
 }
 
 // IdentityTrust summarises the identity key in use (api/identity). Never the

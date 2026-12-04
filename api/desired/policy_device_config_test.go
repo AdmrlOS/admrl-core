@@ -103,6 +103,11 @@ func TestPolicyEveryFieldPopulated(t *testing.T) {
 				walk(v.Field(i), path+"."+v.Type().Field(i).Name)
 			}
 		case reflect.String:
+			// network.hubPQ has no default value: absent means the agent's
+			// compiled default.
+			if path == "Policy.Network.HubPQ" {
+				return
+			}
 			if v.String() == "" {
 				t.Errorf("%s is empty", path)
 			}
