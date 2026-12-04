@@ -30,6 +30,10 @@ type UpdateCheckRequest struct {
 type UpdateManifestResponse struct {
 	Available bool            `json:"available" cbor:"1,keyasint,omitzero"`
 	Manifest  *UpdateManifest `json:"manifest" cbor:"2,keyasint,omitempty"`
+	// CryptoPolicy is the control plane's signed crypto policy, sent only
+	// when one is configured; devices apply it through their policy store.
+	// Readers without the field ignore it.
+	CryptoPolicy *CryptoPolicyDelivery `json:"crypto_policy,omitempty" cbor:"3,keyasint,omitempty"`
 }
 
 type StateRequest struct {
