@@ -14,7 +14,7 @@ import (
 // TestFeatureNamesPinned: feature names are wire contract.
 func TestFeatureNamesPinned(t *testing.T) {
 	want := []string{
-		"configs", "deps.completed", "deps.healthy", "devices", "health", "init", "labels", "limits.cpu",
+		"configs", "deps.completed", "deps.healthy", "devices", "envelope", "health", "init", "labels", "limits.cpu",
 		"limits.memlow", "limits.pids", "limits.shm", "limits.sysctls", "limits.ulimits", "net.dns", "net.names",
 		"process.args", "process.user", "restart.max", "security.caps", "security.privileged", "ssh.supportkeys", "stop", "systemd",
 	}
@@ -96,6 +96,7 @@ func TestServiceFeatures(t *testing.T) {
 	}
 	// Every known feature is derivable from some field.
 	covered[FeatureSSHSupportKeys] = true // an agent capability, not a service field
+	covered[FeatureEnvelope] = true       // an agent capability, not a service field
 	for _, f := range KnownFeatures() {
 		if !covered[f] {
 			t.Errorf("feature %q is never derived", f)

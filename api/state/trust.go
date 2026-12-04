@@ -21,6 +21,21 @@ type Trust struct {
 	// CryptoPolicy is the stored signed crypto policy in force; nil when the
 	// device runs on the compiled default.
 	CryptoPolicy *CryptoPolicy `json:"cryptoPolicy,omitempty" cbor:"5,keyasint,omitempty"`
+	// Envelope is the envelope issuer certificate held; nil when none.
+	Envelope *EnvelopeTrust `json:"envelope,omitempty" cbor:"6,keyasint,omitempty"`
+}
+
+// EnvelopeTrust summarises the envelope issuer certificate held and the
+// envelope checks since the agent started.
+type EnvelopeTrust struct {
+	KID      string    `json:"kid" cbor:"1,keyasint"`
+	Serial   uint64    `json:"serial" cbor:"2,keyasint"`
+	NotAfter time.Time `json:"notAfter" cbor:"3,keyasint"`
+	Enforce  bool      `json:"enforce,omitempty" cbor:"4,keyasint,omitempty"`
+	// Missing counts covered messages that arrived without an envelope,
+	// Invalid those whose envelope did not verify.
+	Missing uint64 `json:"missing,omitempty" cbor:"5,keyasint,omitempty"`
+	Invalid uint64 `json:"invalid,omitempty" cbor:"6,keyasint,omitempty"`
 }
 
 // CryptoPolicy summarises the crypto policy in force (sigverify.Policy).
