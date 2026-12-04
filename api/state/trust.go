@@ -30,6 +30,22 @@ type Trust struct {
 	// Hub is how the hub connection is authenticated; nil when the pinned
 	// hub certificate is off.
 	Hub *HubTrust `json:"hub,omitempty" cbor:"9,keyasint,omitempty"`
+	// Control is the customer-held control key set pinned; nil when none.
+	Control *ControlTrust `json:"control,omitempty" cbor:"10,keyasint,omitempty"`
+}
+
+// ControlTrust summarises the pinned organisation key set (api/orgcontrol)
+// and the approvals refused since the agent started.
+type ControlTrust struct {
+	Org        string `json:"org" cbor:"1,keyasint"`
+	SetVersion uint64 `json:"setVersion" cbor:"2,keyasint"`
+	// Fingerprint is orgcontrol.KeySet.Fingerprint (32 bytes).
+	Fingerprint []byte `json:"fingerprint" cbor:"3,keyasint"`
+	// Mode is the set's mode: "observe" or "enforce".
+	Mode string `json:"mode" cbor:"4,keyasint"`
+	// Refused counts acting messages without a valid approval, by class.
+	// Encode with sorted map keys, or the report churns.
+	Refused map[string]uint64 `json:"refused,omitempty" cbor:"5,keyasint,omitempty"`
 }
 
 // HubTrust summarises the pinned hub certificate (desired.NetworkPolicy.HubPQ).

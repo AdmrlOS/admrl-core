@@ -158,6 +158,16 @@ func rootFromPath(r []byte, index, size uint64, path [][]byte) []byte {
 	return r
 }
 
+// InclusionRoot is the root the RFC 6962 audit path implies for leaf (a leaf
+// as Root takes it) at index in a tree of size leaves; nil when the path does
+// not fit the index and size. Compare it with the expected root.
+func InclusionRoot(leaf []byte, index, size uint64, path [][]byte) []byte {
+	if index >= size {
+		return nil
+	}
+	return rootFromPath(leafHash(leaf), index, size, path)
+}
+
 func leafHash(leaf []byte) []byte {
 	h := sha256.Sum256(append([]byte{0}, leaf...))
 	return h[:]

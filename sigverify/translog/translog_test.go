@@ -78,6 +78,10 @@ func TestPathRoundTrip(t *testing.T) {
 			if !bytes.Equal(rootFromPath(lh, i, uint64(n), path), root) {
 				t.Fatalf("n=%d i=%d: path does not verify", n, i)
 			}
+			if !bytes.Equal(InclusionRoot(leaves[i], i, uint64(n), path), root) || InclusionRoot(leaves[i], uint64(n), uint64(n), path) != nil ||
+				InclusionRoot(leaves[i], 0, 0, nil) != nil {
+				t.Fatalf("n=%d i=%d: InclusionRoot", n, i)
+			}
 			if n > 1 && rootFromPath(lh, (i+1)%uint64(n), uint64(n), path) != nil &&
 				bytes.Equal(rootFromPath(lh, (i+1)%uint64(n), uint64(n), path), root) {
 				t.Fatalf("n=%d i=%d: path verifies at another index", n, i)
