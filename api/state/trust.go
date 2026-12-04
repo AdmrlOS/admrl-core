@@ -25,6 +25,20 @@ type Trust struct {
 	Envelope *EnvelopeTrust `json:"envelope,omitempty" cbor:"6,keyasint,omitempty"`
 	// Secret summarises the per-device secret held; nil when none.
 	Secret *SecretTrust `json:"secret,omitempty" cbor:"7,keyasint,omitempty"`
+	// Identity is the hybrid identity key in use; nil when none.
+	Identity *IdentityTrust `json:"identity,omitempty" cbor:"8,keyasint,omitempty"`
+}
+
+// IdentityTrust summarises the identity key in use (api/identity). Never the
+// key itself.
+type IdentityTrust struct {
+	// Alg is the post-quantum algorithm of the key in use (ML-DSA-65 or
+	// ML-DSA-87).
+	Alg string `json:"alg" cbor:"1,keyasint"`
+	// Fingerprint is identity.FingerprintV2 of the key in use (32 bytes).
+	Fingerprint []byte `json:"fingerprint,omitempty" cbor:"2,keyasint,omitempty"`
+	// RekeyPending: a new key is stored and not yet bound.
+	RekeyPending bool `json:"rekeyPending,omitempty" cbor:"3,keyasint,omitempty"`
 }
 
 // SecretTrust summarises the per-device secret held (api/devsecret). Never

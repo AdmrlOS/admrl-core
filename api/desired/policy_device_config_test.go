@@ -89,6 +89,10 @@ func TestPolicyEveryFieldPopulated(t *testing.T) {
 			if v.IsNil() && (path == "Policy.Telemetry.MetricsAndLogs" || path == "Policy.Telemetry.Usage") {
 				return
 			}
+			// identity.rekey has no default value: absent means keep the key.
+			if v.IsNil() && path == "Policy.Identity" {
+				return
+			}
 			if v.IsNil() {
 				t.Errorf("%s is nil", path)
 				return

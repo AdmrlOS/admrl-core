@@ -81,6 +81,21 @@ type DevicePolicy struct {
 	EdgeWire *EdgeWirePolicy `json:"edgewire,omitempty" yaml:"edgewire,omitempty" cbor:"6,keyasint,omitempty"`
 	// Network holds transport security settings.
 	Network *NetworkPolicy `json:"network,omitempty" yaml:"network,omitempty" cbor:"7,keyasint,omitempty"`
+	// Identity holds the device identity key settings.
+	Identity *IdentityPolicy `json:"identity,omitempty" yaml:"identity,omitempty" cbor:"8,keyasint,omitempty"`
+}
+
+// IdentityRekeyMLDSA87 is the one valid IdentityPolicy.Rekey value
+// (sigverify.AlgMLDSA87).
+const IdentityRekeyMLDSA87 = "ML-DSA-87"
+
+// IdentityPolicy holds the device identity key settings
+// (specs/identity-rekey.md W2).
+type IdentityPolicy struct {
+	// Rekey asks the agent to replace its identity key with one of this
+	// algorithm, once the backend lists it in identity_algs. Empty (default):
+	// keep the key.
+	Rekey string `json:"rekey,omitempty" yaml:"rekey,omitempty" cbor:"1,keyasint,omitempty"`
 }
 
 // NetworkPolicy holds transport security settings.
@@ -455,6 +470,9 @@ func (p *DevicePolicy) Validate() []PolicyIssue {
 	if r := p.RegistryProxy; r != nil && !r.Mode.Valid() {
 		out = append(out, PolicyIssue{"registryProxy.mode", fmt.Sprintf("must be one of %q, %q, %q", RegistryProxyOff, RegistryProxyAuto, RegistryProxyAlways)})
 	}
+	if i := p.Identity; i != nil && i.Rekey != "" && i.Rekey != IdentityRekeyMLDSA87 {
+		out = append(out, PolicyIssue{"identity.rekey", fmt.Sprintf("must be empty or %q", IdentityRekeyMLDSA87)})
+	}
 	return out
 }
 
@@ -466,7 +484,8 @@ func (p *DevicePolicy) IsZero() bool {
 		(p.Maintenance == nil || p.Maintenance.isZero()) &&
 		(p.RegistryProxy == nil || p.RegistryProxy.Mode == "") &&
 		(p.EdgeWire == nil || *p.EdgeWire == EdgeWirePolicy{}) &&
-		(p.Network == nil || p.Network.IgnoreTLSProxyOnly == nil)
+		(p.Network == nil || p.Network.IgnoreTLSProxyOnly == nil) &&
+		(p.Identity == nil || p.Identity.Rekey == "")
 }
 
 func (c *ConnectivityPolicy) isZero() bool {
@@ -587,6 +606,9 @@ func Resolve(layers ...*DevicePolicy) *DevicePolicy {
 			v := *n.IgnoreTLSProxyOnly
 			out.Network = &NetworkPolicy{IgnoreTLSProxyOnly: &v}
 		}
+		if i := l.Identity; i != nil && i.Rekey != "" {
+			out.Identity = &IdentityPolicy{Rekey: i.Rekey}
+		}
 	}
 	// Drop empty blocks so the wire form only carries what was set.
 	if *out.Health == (HealthPolicy{}) {
@@ -654,6 +676,9 @@ type Effective struct {
 
 	// IgnoreTLSProxyOnly: see NetworkPolicy. False when unset.
 	IgnoreTLSProxyOnly bool
+
+	// IdentityRekey: see IdentityPolicy. Empty when unset or invalid.
+	IdentityRekey string
 
 	// Clamped lists the paths whose requested value was out of range or
 	// malformed and was replaced (bad list entries are dropped).
@@ -814,6 +839,13 @@ func EffectiveOf(p *DevicePolicy) Effective {
 	e.UpdateOpenJitter = e.dur(m.UpdateOpenJitter, LimitUpdateOpenJitter)
 
 	e.IgnoreTLSProxyOnly = p != nil && p.Network != nil && p.Network.IgnoreTLSProxyOnly != nil && *p.Network.IgnoreTLSProxyOnly
+	if p != nil && p.Identity != nil && p.Identity.Rekey != "" {
+		if p.Identity.Rekey == IdentityRekeyMLDSA87 {
+			e.IdentityRekey = p.Identity.Rekey
+		} else {
+			e.Clamped = append(e.Clamped, "identity.rekey")
+		}
+	}
 	e.EdgeWireMaxSessions = e.num(w.MaxSessions, LimitEdgeWireMaxSessions)
 	e.EdgeWireRescueSlots = e.num(w.RescueSlots, LimitEdgeWireRescueSlots)
 	if e.EdgeWireRescueSlots >= e.EdgeWireMaxSessions {
@@ -847,6 +879,11 @@ func PresenceWindowFor(heartbeat time.Duration) time.Duration {
 // Lists carry only the customer entries.
 func (e Effective) Policy() *DevicePolicy {
 	i := func(v int) *int { return &v }
+	// Identity only when set, so the default policy encodes as before.
+	var id *IdentityPolicy
+	if e.IdentityRekey != "" {
+		id = &IdentityPolicy{Rekey: e.IdentityRekey}
+	}
 	return &DevicePolicy{
 		Health: &HealthPolicy{
 			BootConnectivityBudget: DurationOf(e.BootConnectivityBudget),
@@ -901,7 +938,8 @@ func (e Effective) Policy() *DevicePolicy {
 			MaxStdio:      i(e.EdgeWireMaxStdio),
 			AcceptTimeout: DurationOf(e.EdgeWireAcceptTimeout),
 		},
-		Network: &NetworkPolicy{IgnoreTLSProxyOnly: &e.IgnoreTLSProxyOnly},
+		Network:  &NetworkPolicy{IgnoreTLSProxyOnly: &e.IgnoreTLSProxyOnly},
+		Identity: id,
 	}
 }
 
