@@ -23,6 +23,21 @@ type Trust struct {
 	CryptoPolicy *CryptoPolicy `json:"cryptoPolicy,omitempty" cbor:"5,keyasint,omitempty"`
 	// Envelope is the envelope issuer certificate held; nil when none.
 	Envelope *EnvelopeTrust `json:"envelope,omitempty" cbor:"6,keyasint,omitempty"`
+	// Secret summarises the per-device secret held; nil when none.
+	Secret *SecretTrust `json:"secret,omitempty" cbor:"7,keyasint,omitempty"`
+}
+
+// SecretTrust summarises the per-device secret held (api/devsecret). Never
+// the secret itself.
+type SecretTrust struct {
+	Epoch uint64 `json:"epoch" cbor:"1,keyasint"`
+	// Proven: the backend has accepted a proof of this epoch.
+	Proven bool `json:"proven,omitempty" cbor:"2,keyasint,omitempty"`
+	// GatewaySession is the gateway session version last used (1 or 2); 0
+	// when the device has not used the gateway.
+	GatewaySession uint8 `json:"gatewaySession,omitempty" cbor:"3,keyasint,omitempty"`
+	// Fallback: the device fell back to gateway v1 this boot.
+	Fallback bool `json:"fallback,omitempty" cbor:"4,keyasint,omitempty"`
 }
 
 // EnvelopeTrust summarises the envelope issuer certificate held and the
