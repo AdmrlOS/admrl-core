@@ -50,6 +50,9 @@ type Revoked struct {
 	Kids []string `json:"kids,omitempty"`
 }
 
+func (p *Policy) revokedAlg(a string) bool { return slices.Contains(p.Revoked.Algs, a) }
+func (p *Policy) revokedKid(k string) bool { return slices.Contains(p.Revoked.Kids, k) }
+
 // DefaultPolicy is the compiled floor: three families for root-class
 // purposes, two for online ones, nothing revoked, sequence 0.
 func DefaultPolicy() *Policy {

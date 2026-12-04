@@ -128,9 +128,13 @@ func (h *HistoricalOriginal) ArtifactURLs() []string {
 	return out
 }
 
+// MaxHistoricalOriginalJSON bounds the JSON of one HistoricalOriginal: room
+// for tagged triples on both the admission and its dispatch tuple.
+const MaxHistoricalOriginalJSON = 96 << 10
+
 // Strict decode bounds the envelope and rejects unknown/duplicate/missing fields.
 func (h *HistoricalOriginal) UnmarshalJSON(data []byte) error {
-	if len(data) > 32768 {
+	if len(data) > MaxHistoricalOriginalJSON {
 		return errors.New("historical envelope too large")
 	}
 	type plain HistoricalOriginal

@@ -3,6 +3,7 @@ package sigverify
 import (
 	"crypto/ed25519"
 	"crypto/mldsa"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"testing"
@@ -177,5 +178,90 @@ func TestVerifyPolicyFamilies(t *testing.T) {
 	strict.Require[PurposeGrant] = append(strict.Require[PurposeGrant], "code")
 	if _, err := Verify([]Entry{full}, strict, PurposeGrant, s.msg, s.sign("b", true, true, true)); !errors.Is(err, ErrUnknownFamily) {
 		t.Fatalf("unknown family: %v", err)
+	}
+}
+
+func TestSatisfiable(t *testing.T) {
+	s := newSigners(t)
+	legacy := Entry{KeyID: "old", Pub: s.entry("old", "", false, false).Pub}
+	full := s.entry("b", RoleBuild, true, true)
+	wit := s.entry("w", RoleWitness, true, true)
+	pqWit := s.entry("pw", RoleWitness, true, false) // no hash key: cannot complete root class
+	pqOnly := s.entry("m", RoleBuild, true, false)
+	loose := DefaultPolicy()
+	loose.Require[PurposeRelease] = []string{FamilyEC}
+
+	cases := []struct {
+		name    string
+		trust   []Entry
+		pol     *Policy
+		purpose Purpose
+		want    error
+	}{
+		{"legacy entry", []Entry{legacy}, nil, PurposeRelease, nil},
+		{"legacy entry, Ed25519 revoked", []Entry{legacy}, revoking([]string{AlgEd25519}, nil), PurposeRelease, ErrUnsatisfiable},
+		{"legacy entry, Ed25519 revoked, policy purpose", []Entry{legacy}, revoking([]string{AlgEd25519}, nil), PurposePolicy, ErrUnsatisfiable},
+		{"triple", []Entry{full}, nil, PurposeRelease, nil},
+		{"triple, SLH-DSA revoked", []Entry{full}, revoking([]string{AlgSLHDSASHA2192}, nil), PurposeRelease, nil},
+		{"triple, ML-DSA-87 revoked", []Entry{full}, revoking([]string{AlgMLDSA87}, nil), PurposePolicy, nil},
+		{"triple, Ed25519 revoked", []Entry{full}, revoking([]string{AlgEd25519}, nil), PurposeRelease, nil},
+		{"triple and legacy, Ed25519 revoked", []Entry{legacy, full}, revoking([]string{AlgEd25519}, nil), PurposeRelease, nil},
+		{"entry without a hash key, release", []Entry{pqOnly}, nil, PurposeRelease, ErrUnsatisfiable},
+		{"entry without a hash key, compiled floor beats a loose policy", []Entry{pqOnly}, loose, PurposeRelease, ErrUnsatisfiable},
+		{"entry without a hash key, SLH-DSA revoked", []Entry{pqOnly}, revoking([]string{AlgSLHDSASHA2192}, nil), PurposeRelease, nil},
+		{"entry without a hash key, grant", []Entry{pqOnly}, nil, PurposeGrant, nil},
+		{"build and witness", []Entry{full, wit}, nil, PurposeRelease, nil},
+		{"witness present, only the build entry can complete", []Entry{full, pqWit}, nil, PurposeRelease, ErrUnsatisfiable},
+		{"witness present, only the build entry can complete, policy", []Entry{full, pqWit}, nil, PurposePolicy, ErrUnsatisfiable},
+		{"witness present, online purpose needs one set", []Entry{full, pqWit}, nil, PurposeGrant, nil},
+		{"witness alone", []Entry{wit}, nil, PurposeRelease, ErrUnsatisfiable},
+		{"witness kid revoked: build alone", []Entry{full, pqWit}, revoking(nil, []string{"pw"}), PurposeRelease, nil},
+		{"build kid revoked", []Entry{full, wit}, revoking(nil, []string{"b"}), PurposeRelease, ErrUnsatisfiable},
+		{"below the floor", []Entry{full}, revoking([]string{AlgSLHDSASHA2192, AlgEd25519}, nil), PurposeRelease, ErrBelowFloor},
+		{"online below the floor", []Entry{full}, revoking([]string{AlgEd25519, AlgMLDSA87}, nil), PurposeGrant, ErrBelowFloor},
+		{"empty trust", nil, nil, PurposeRelease, ErrUnsatisfiable},
+		{"unknown purpose", []Entry{full}, nil, Purpose("loader"), ErrPurpose},
+		{"duplicate kid", []Entry{full, full}, nil, PurposeRelease, ErrTrust},
+	}
+	for _, c := range cases {
+		err := Satisfiable(c.trust, c.pol, c.purpose)
+		if !errors.Is(err, c.want) || (err == nil) != (c.want == nil) {
+			t.Errorf("%s: err %v, want %v", c.name, err, c.want)
+		}
+	}
+	// An unknown family is never satisfiable.
+	strict := DefaultPolicy()
+	strict.Require[PurposeRelease] = append(strict.Require[PurposeRelease], "code")
+	if err := Satisfiable([]Entry{full}, strict, PurposeRelease); !errors.Is(err, ErrUnknownFamily) {
+		t.Fatalf("unknown family: %v", err)
+	}
+}
+
+func TestInventory(t *testing.T) {
+	s := newSigners(t)
+	legacy := Entry{KeyID: "old", Pub: s.entry("old", "", false, false).Pub}
+	wit := s.entry("w", RoleWitness, true, true)
+	noPub := Entry{KeyID: "n", Keys: []Key{{Alg: AlgMLDSA65, Key: make([]byte, 1952)}, {Alg: "FOO-1", Key: []byte{1}}}}
+	got := Inventory([]Entry{legacy, wit, noPub}, revoking([]string{AlgMLDSA87}, []string{"old"}))
+	want := []InventoryRow{
+		{Kid: "old", Role: RoleBuild, Alg: AlgEd25519, Family: FamilyEC, KeyBytes: 32, Revoked: true},
+		{Kid: "w", Role: RoleWitness, Alg: AlgEd25519, Family: FamilyEC, KeyBytes: 32},
+		{Kid: "w", Role: RoleWitness, Alg: AlgMLDSA87, Family: FamilyLattice, KeyBytes: 2592, Revoked: true},
+		{Kid: "w", Role: RoleWitness, Alg: AlgSLHDSASHA2192, Family: FamilyHash, KeyBytes: 48},
+		{Kid: "n", Role: RoleBuild, Alg: AlgMLDSA65, Family: FamilyLattice, KeyBytes: 1952, VerifyOnly: true},
+		{Kid: "n", Role: RoleBuild, Alg: "FOO-1", KeyBytes: 1},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Inventory:\n got %+v\nwant %+v", got, want)
+	}
+	if len(wit.Keys) != 2 {
+		t.Fatal("Inventory changed the entry")
+	}
+	if rows := Inventory([]Entry{wit}, nil); len(rows) != 3 || rows[1].Revoked {
+		t.Fatalf("nil policy: %+v", rows)
+	}
+	b, err := json.Marshal(want[4])
+	if err != nil || string(b) != `{"kid":"n","role":"build","alg":"ML-DSA-65","family":"lattice","key_bytes":1952,"verify_only":true,"revoked":false}` {
+		t.Fatalf("json %s %v", b, err)
 	}
 }

@@ -2,6 +2,8 @@ package state
 
 import (
 	"bytes"
+	"encoding/json"
+	"reflect"
 	"testing"
 	"time"
 
@@ -51,6 +53,53 @@ func TestTrustOldDecoderIgnoresNewKeys(t *testing.T) {
 	var fromOld DeviceState
 	if err := cbor.Unmarshal(ob, &fromOld); err != nil || fromOld.Trust != nil || fromOld.PolicyLists != nil {
 		t.Fatalf("old payload: %v %+v", err, fromOld)
+	}
+}
+
+// CryptoPolicy is CBOR key 5 of Trust, absent when nil, ignored by a decoder
+// that predates it, and round-trips in CBOR and JSON.
+func TestTrustCryptoPolicy(t *testing.T) {
+	type oldTrust struct {
+		HubURLs           []string   `cbor:"1,keyasint,omitempty"`
+		TrustStoreVersion int64      `cbor:"2,keyasint,omitempty"`
+		TrustStoreETag    string     `cbor:"3,keyasint,omitempty"`
+		EdgeWireTrust     []TrustKey `cbor:"4,keyasint,omitempty"`
+	}
+	base := *trustFixture().Trust
+	without, _ := cbor.Marshal(&base)
+	var keys map[int]cbor.RawMessage
+	if err := cbor.Unmarshal(without, &keys); err != nil || len(keys) != 4 {
+		t.Fatalf("keys without policy: %v %d", err, len(keys))
+	}
+	if b, _ := json.Marshal(&base); bytes.Contains(b, []byte("cryptoPolicy")) {
+		t.Fatalf("json without policy: %s", b)
+	}
+	with := base
+	with.CryptoPolicy = &CryptoPolicy{Sequence: 3, RevokedAlgs: []string{"Ed25519"}, RevokedKids: []string{"k0"}}
+	b, err := cbor.Marshal(&with)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keys = nil
+	if err := cbor.Unmarshal(b, &keys); err != nil || keys[5] == nil {
+		t.Fatalf("key 5 missing: %v", err)
+	}
+	var old oldTrust
+	if err := cbor.Unmarshal(b, &old); err != nil || old.TrustStoreVersion != 7 {
+		t.Fatalf("old decoder: %v %+v", err, old)
+	}
+	var got Trust
+	if err := cbor.Unmarshal(b, &got); err != nil || !reflect.DeepEqual(got.CryptoPolicy, with.CryptoPolicy) || got.TrustStoreVersion != 7 {
+		t.Fatalf("cbor round trip: %v %+v", err, got)
+	}
+	j, _ := json.Marshal(with.CryptoPolicy)
+	if string(j) != `{"sequence":3,"revokedAlgs":["Ed25519"],"revokedKids":["k0"]}` {
+		t.Fatalf("json %s", j)
+	}
+	j, _ = json.Marshal(&with)
+	got = Trust{}
+	if err := json.Unmarshal(j, &got); err != nil || !reflect.DeepEqual(got.CryptoPolicy, with.CryptoPolicy) || got.TrustStoreVersion != 7 {
+		t.Fatalf("json round trip: %v %s", err, j)
 	}
 }
 

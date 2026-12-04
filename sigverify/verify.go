@@ -8,6 +8,9 @@ import (
 var (
 	// ErrNotVerified means no signer set (or not both roles) completed.
 	ErrNotVerified = errors.New("sigverify: signatures do not satisfy the policy")
+	// ErrUnsatisfiable means no entry of the trust set (or not both roles)
+	// could complete a signer set, whatever it signed.
+	ErrUnsatisfiable = errors.New("sigverify: no trust entry can satisfy the policy")
 	// ErrBelowFloor means revocation leaves fewer families than the compiled
 	// floor for the purpose: two for root class, one for online.
 	ErrBelowFloor = errors.New("sigverify: policy leaves too few algorithm families")
@@ -48,6 +51,36 @@ type Result struct {
 // otherwise one complete set from any entry. On failure the Result still
 // lists the sets that completed.
 func Verify(trust []Entry, pol *Policy, purpose Purpose, msg []byte, sigs []Sig) (Result, error) {
+	if len(sigs) > MaxSigs {
+		return Result{}, ErrTooManySigs
+	}
+	return evaluate(trust, pol, purpose, func(kid string, a Alg, pub []byte) bool {
+		for _, s := range sigs {
+			if s.KeyID == kid && s.Alg == a.Name && a.Verify(pub, msg, s.Sig) {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// Satisfiable returns nil when the trust set could verify an object for
+// purpose under pol: the rules of Verify, with every key taken as signed. It
+// returns ErrUnsatisfiable when no entry that is not revoked could complete
+// a signer set (or, for a root-class purpose with a witness entry trusted,
+// not one of each role), and the errors of Verify for a bad purpose, policy
+// or trust set. Use it to refuse a policy that would lock a device out.
+func Satisfiable(trust []Entry, pol *Policy, purpose Purpose) error {
+	_, err := evaluate(trust, pol, purpose, func(string, Alg, []byte) bool { return true })
+	if errors.Is(err, ErrNotVerified) {
+		return ErrUnsatisfiable
+	}
+	return err
+}
+
+// evaluate is the rule set Verify and Satisfiable share. signed reports
+// whether the signer kid has a valid signature under pub of algorithm a.
+func evaluate(trust []Entry, pol *Policy, purpose Purpose, signed func(kid string, a Alg, pub []byte) bool) (Result, error) {
 	def := DefaultPolicy()
 	base, ok := def.Require[purpose]
 	if !ok {
@@ -56,11 +89,6 @@ func Verify(trust []Entry, pol *Policy, purpose Purpose, msg []byte, sigs []Sig)
 	if pol == nil {
 		pol = def
 	}
-	if len(sigs) > MaxSigs {
-		return Result{}, ErrTooManySigs
-	}
-	revAlg := func(a string) bool { return slices.Contains(pol.Revoked.Algs, a) }
-	revKid := func(k string) bool { return slices.Contains(pol.Revoked.Kids, k) }
 
 	// A family is left while it has a registered, not verify-only algorithm
 	// that is not revoked.
@@ -68,7 +96,7 @@ func Verify(trust []Entry, pol *Policy, purpose Purpose, msg []byte, sigs []Sig)
 	known, live := map[string]bool{}, map[string]bool{}
 	for _, a := range algs {
 		known[a.Family] = true
-		if !a.VerifyOnly && !revAlg(a.Name) {
+		if !a.VerifyOnly && !pol.revokedAlg(a.Name) {
 			live[a.Family] = true
 		}
 	}
@@ -97,14 +125,14 @@ func Verify(trust []Entry, pol *Policy, purpose Purpose, msg []byte, sigs []Sig)
 			return Result{}, ErrTrust
 		}
 		kids[e.KeyID] = true
-		witness = witness || (e.role() == RoleWitness && !revKid(e.KeyID))
+		witness = witness || (e.role() == RoleWitness && !pol.revokedKid(e.KeyID))
 	}
 
 	var res Result
 	var haveBuild, haveWitness bool
 	for i := range trust {
 		e := &trust[i]
-		if revKid(e.KeyID) || !complete(e, algs, revAlg, required, msg, sigs) {
+		if pol.revokedKid(e.KeyID) || !complete(e, algs, pol, required, signed) {
 			continue
 		}
 		res.Signers = append(res.Signers, Signer{KeyID: e.KeyID, Role: e.role()})
@@ -125,17 +153,17 @@ func Verify(trust []Entry, pol *Policy, purpose Purpose, msg []byte, sigs []Sig)
 }
 
 // complete reports whether e's signer set completes (see Verify).
-func complete(e *Entry, algs map[string]Alg, revAlg func(string) bool, required []string, msg []byte, sigs []Sig) bool {
+func complete(e *Entry, algs map[string]Alg, pol *Policy, required []string, signed func(kid string, a Alg, pub []byte) bool) bool {
 	type held struct {
 		alg string
 		pub []byte
 	}
 	var keys []held
-	if len(e.Pub) > 0 && !revAlg(AlgEd25519) {
+	if len(e.Pub) > 0 && !pol.revokedAlg(AlgEd25519) {
 		keys = append(keys, held{AlgEd25519, e.Pub})
 	}
 	for _, k := range e.Keys {
-		if !revAlg(k.Alg) {
+		if !pol.revokedAlg(k.Alg) {
 			keys = append(keys, held{k.Alg, k.Key})
 		}
 	}
@@ -145,7 +173,7 @@ func complete(e *Entry, algs map[string]Alg, revAlg func(string) bool, required 
 	families := map[string]bool{}
 	for _, k := range keys {
 		a, ok := algs[k.alg]
-		if !ok || !signed(e.KeyID, a, k.pub, msg, sigs) {
+		if !ok || !signed(e.KeyID, a, k.pub) {
 			return false // ratchet: a key present means its signature is required
 		}
 		families[a.Family] = true
@@ -161,12 +189,37 @@ func complete(e *Entry, algs map[string]Alg, revAlg func(string) bool, required 
 	return true
 }
 
-// signed reports whether sigs hold a valid signature by kid under a and pub.
-func signed(kid string, a Alg, pub, msg []byte, sigs []Sig) bool {
-	for _, s := range sigs {
-		if s.KeyID == kid && s.Alg == a.Name && a.Verify(pub, msg, s.Sig) {
-			return true
+// InventoryRow is one public key of a trust set, for the machine-readable
+// crypto inventory.
+type InventoryRow struct {
+	Kid        string `json:"kid"`
+	Role       string `json:"role"`
+	Alg        string `json:"alg"`
+	Family     string `json:"family"` // empty for an unregistered alg
+	KeyBytes   int    `json:"key_bytes"`
+	VerifyOnly bool   `json:"verify_only"`
+	Revoked    bool   `json:"revoked"` // the kid or the alg is revoked by pol
+}
+
+// Inventory lists every key of every entry (Ed25519 pub first, then keys in
+// order) under pol. A nil pol means DefaultPolicy.
+func Inventory(trust []Entry, pol *Policy) []InventoryRow {
+	if pol == nil {
+		pol = DefaultPolicy()
+	}
+	algs := snapshot()
+	var rows []InventoryRow
+	for i := range trust {
+		e := &trust[i]
+		keys := e.Keys
+		if len(e.Pub) > 0 {
+			keys = append([]Key{{Alg: AlgEd25519, Key: e.Pub}}, keys...)
+		}
+		for _, k := range keys {
+			a := algs[k.Alg]
+			rows = append(rows, InventoryRow{Kid: e.KeyID, Role: e.role(), Alg: k.Alg, Family: a.Family, KeyBytes: len(k.Key),
+				VerifyOnly: a.VerifyOnly, Revoked: pol.revokedKid(e.KeyID) || pol.revokedAlg(k.Alg)})
 		}
 	}
-	return false
+	return rows
 }
