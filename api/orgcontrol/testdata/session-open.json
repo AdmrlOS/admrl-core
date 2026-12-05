@@ -1,0 +1,9 @@
+{
+ "description": "open request {kid, grant, sig_ed25519, sig_mldsa65} as core deterministic CBOR, then with org_approval (a placeholder header); content is sha256(grant)",
+ "field": "org_approval",
+ "subject_class": "ew.workload-forward",
+ "open_hex": "a4636b6964656973732d31656772616e74456772616e746b7369675f656432353531394201026b7369675f6d6c6473613635420304",
+ "approval_hex": "a1014100",
+ "with_approval_hex": "a5636b6964656973732d31656772616e74456772616e746b7369675f656432353531394201026b7369675f6d6c64736136354203046c6f72675f617070726f76616c44a1014100",
+ "content_hex": "3492ad65d05a973fef8c825521eeb41ae64625a672a8aeeeabc696e16d62a020"
+}
