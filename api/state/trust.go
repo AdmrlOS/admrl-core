@@ -58,9 +58,14 @@ type ControlTrust struct {
 	Refused map[string]uint64 `json:"refused,omitempty" cbor:"5,keyasint,omitempty"`
 }
 
-// HubTrust summarises the pinned hub certificate (desired.NetworkPolicy.HubPQ).
+// HubTrust is how the live hub connection is encrypted and authenticated, and
+// the state of the pinned hub certificate (desired.NetworkPolicy.HubPQ).
+// Keys 5 to 10 describe the live connection and are empty while the device
+// is not connected; agents before them report only keys 1 to 4, and only
+// while the pinned certificate is on.
 type HubTrust struct {
-	// Mode is the mode in force: "prefer" or "require".
+	// Mode is the pinned-certificate mode in force: "prefer", "require" or
+	// "off" (agents before key 5 never report "off").
 	Mode string `json:"mode" cbor:"1,keyasint"`
 	// Pinned: the live hub connection verified the pinned certificate.
 	Pinned bool `json:"pinned,omitempty" cbor:"2,keyasint,omitempty"`
@@ -68,7 +73,35 @@ type HubTrust struct {
 	Group string `json:"group,omitempty" cbor:"3,keyasint,omitempty"`
 	// EverPinned: some earlier connection of this device was pinned.
 	EverPinned bool `json:"everPinned,omitempty" cbor:"4,keyasint,omitempty"`
+	// Transport is the path the live connection takes: HubTransport*.
+	Transport string `json:"transport,omitempty" cbor:"5,keyasint,omitempty"`
+	// TLSVersion is the negotiated TLS version, "1.3" or "1.2".
+	TLSVersion string `json:"tlsVersion,omitempty" cbor:"6,keyasint,omitempty"`
+	// Cipher is the negotiated cipher suite by its IANA name.
+	Cipher string `json:"cipher,omitempty" cbor:"7,keyasint,omitempty"`
+	// CertKey is the public-key algorithm of the hub certificate the
+	// connection verified, CertSig the algorithm its issuer signed it with
+	// (for example "ML-DSA-87", "ECDSA-P256", "ECDSA-SHA384").
+	CertKey string `json:"certKey,omitempty" cbor:"8,keyasint,omitempty"`
+	CertSig string `json:"certSig,omitempty" cbor:"9,keyasint,omitempty"`
+	// Login is the kind of credential the connection logged in with:
+	// HubLogin*. Never the credential.
+	Login string `json:"login,omitempty" cbor:"10,keyasint,omitempty"`
 }
+
+// HubTrust.Transport values.
+const (
+	HubTransportTLS       = "tls"       // NATS over TLS
+	HubTransportWebSocket = "websocket" // NATS over TLS WebSocket
+	HubTransportKCP       = "kcp"       // NATS TLS inside the KCP tunnel
+)
+
+// HubTrust.Login values: an Ed25519 user token scoped to this device
+// ("device"), or the older wide-scope token ("device-legacy").
+const (
+	HubLoginDevice       = "device"
+	HubLoginDeviceLegacy = "device-legacy"
+)
 
 // IdentityTrust summarises the identity key in use (api/identity). Never the
 // key itself.
@@ -106,6 +139,10 @@ type EnvelopeTrust struct {
 	// Invalid those whose envelope did not verify.
 	Missing uint64 `json:"missing,omitempty" cbor:"5,keyasint,omitempty"`
 	Invalid uint64 `json:"invalid,omitempty" cbor:"6,keyasint,omitempty"`
+	// Sig names the signature algorithms every accepted envelope must
+	// carry, joined with "+" in checking order (for example
+	// "Ed25519+ML-DSA-87"). A string so the struct stays comparable.
+	Sig string `json:"sig,omitempty" cbor:"7,keyasint,omitempty"`
 }
 
 // CryptoPolicy summarises the crypto policy in force (sigverify.Policy).
