@@ -34,7 +34,48 @@ type Trust struct {
 	Control *ControlTrust `json:"control,omitempty" cbor:"10,keyasint,omitempty"`
 	// Seal is the device seal key for sealed secret files; nil when none.
 	Seal *SealTrust `json:"seal,omitempty" cbor:"11,keyasint,omitempty"`
+	// TPMSeal is the hash-only TPM protector's posture; nil on a device
+	// without a TPM and on agents before it. A reader treats nil as mode
+	// legacy, anchor none.
+	TPMSeal *TPMSeal `json:"tpmSeal,omitempty" cbor:"12,keyasint,omitempty"`
 }
+
+// TPMSeal is the posture of the hash-only TPM protector and the boot anchor
+// (specs/tpm-sealing.md section 1). Never key material.
+type TPMSeal struct {
+	// Capable: the TPM passed the hardware gate and has every command the
+	// protector needs. Reason says why not, or what limits it.
+	Capable bool   `json:"capable" cbor:"1,keyasint"`
+	Reason  string `json:"reason,omitempty" cbor:"2,keyasint,omitempty"`
+	// Mode is TPMSealMode*.
+	Mode string `json:"mode,omitempty" cbor:"3,keyasint,omitempty"`
+	// Owner: the owner hierarchy has a value set.
+	Owner bool `json:"owner,omitempty" cbor:"4,keyasint,omitempty"`
+	// Branches is the number of policy branches in the index (0 to 8).
+	Branches uint `json:"branches,omitempty" cbor:"5,keyasint,omitempty"`
+	// CapPCR is the PCR extended after the last boot secret is unsealed.
+	CapPCR uint `json:"capPcr,omitempty" cbor:"6,keyasint,omitempty"`
+	// LogReplay: a replay of the firmware event log reproduces the live
+	// PCR 4 and PCR 7 values.
+	LogReplay bool `json:"logReplay,omitempty" cbor:"7,keyasint,omitempty"`
+	// Anchor is TPMSealAnchor*.
+	Anchor string `json:"anchor,omitempty" cbor:"8,keyasint,omitempty"`
+}
+
+// TPMSeal.Mode values: today's protector alone, both protectors, or the
+// index protector alone (old one retired).
+const (
+	TPMSealModeLegacy = "legacy"
+	TPMSealModeDual   = "dual"
+	TPMSealModeIndex  = "index"
+)
+
+// TPMSeal.Anchor values.
+const (
+	TPMSealAnchorHardware = "hardware"
+	TPMSealAnchorSoftware = "software"
+	TPMSealAnchorNone     = "none"
+)
 
 // SealTrust identifies the device seal key (api/orgcontrol seal.go). Never
 // the key itself.
