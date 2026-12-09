@@ -78,6 +78,12 @@ type SystemHeader struct {
 	// ReleaseAware: the agent verifies UpdateOperation.Releases. A backend
 	// never sends Releases to an agent that does not report it.
 	ReleaseAware bool `json:"release_aware,omitempty" cbor:"11,keyasint,omitempty"`
+	// LoaderSignatureAware: the agent stores an UpdateFile of kind
+	// FileKindAuthenticode whose Target is FileTargetAdmiralBoot. Only an
+	// org-enrolled agent whose ESP holds the admiral-boot loader reports it. A
+	// backend never sends that file to an agent that does not report it: an
+	// agent that cannot take it refuses the whole operation.
+	LoaderSignatureAware bool `json:"loader_signature_aware,omitempty" cbor:"12,keyasint,omitempty"`
 }
 
 type SystemState struct {
@@ -122,16 +128,22 @@ type UpdateFile struct {
 	Deltas []FileDelta `json:"deltas,omitempty" cbor:"5,keyasint,omitempty" bson:"deltas,omitempty"`
 	// Kind is empty for a slot file. FileKindAuthenticode marks an org
 	// Authenticode signature: URL/SHA256 serve a DER PKCS#7 ContentInfo that
-	// the device attaches to the PE file at Target (a Path of the same
-	// operation). It is never written to the slot as a file. Devices that
-	// predate it ignore the key and treat the entry as a slot file, so the
-	// backend sends it only to devices enrolled with an org authority.
+	// the device attaches to the PE file named by Target. It is never written
+	// to the slot as a file. Target FileTargetAdmiralBoot names the
+	// admiral-boot loader carried in the rootfs of the same operation (not a
+	// Path). An agent that does not handle the kind refuses the whole
+	// operation, so the backend sends it only to an agent that reports the
+	// matching capability (SystemHeader.LoaderSignatureAware).
 	Kind   string `json:"kind,omitempty" cbor:"6,keyasint,omitempty" bson:"kind,omitempty"`
 	Target string `json:"target,omitempty" cbor:"7,keyasint,omitempty" bson:"target,omitempty"`
 }
 
 // FileKindAuthenticode is UpdateFile.Kind for an org Authenticode signature.
 const FileKindAuthenticode = "authenticode"
+
+// FileTargetAdmiralBoot is UpdateFile.Target for the org signature of the
+// admiral-boot loader in the rootfs of the operation's release.
+const FileTargetAdmiralBoot = "admiral-boot/admiral-boot.efi"
 
 // ComponentMCUFirmware is UpdateOperation.Component for a microcontroller
 // agent's signed MCUboot application image (URL/SHA256/Version). The device
