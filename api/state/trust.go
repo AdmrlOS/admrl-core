@@ -38,7 +38,55 @@ type Trust struct {
 	// without a TPM and on agents before it. A reader treats nil as mode
 	// legacy, anchor none.
 	TPMSeal *TPMSeal `json:"tpmSeal,omitempty" cbor:"12,keyasint,omitempty"`
+	// Loader is the admiral-boot report: whether this device could move from
+	// GRUB to the admiral-boot loader and what the loader would make of each
+	// slot. nil on agents before it, on boards that do not boot through
+	// UEFI, on an OS that carries no loader, and during a device exit. A
+	// reader treats nil as "not reported", never as "not ready".
+	Loader *LoaderTrust `json:"loader,omitempty" cbor:"13,keyasint,omitempty"`
 }
+
+// LoaderTrust is the admiral-boot loader report. Never key material. Every
+// field changes only when the device changes (no timestamps, no paths), so an
+// unchanged device republishes identical CBOR. The bootloader kind and the
+// slot backend are Boot.Bootloader (Kind, Layout).
+type LoaderTrust struct {
+	// HopReady: both slots would pass the loader's own checks and, on a
+	// TPM-sealed device, the disk key has a branch for a loader boot. Always
+	// present: false says so.
+	HopReady bool `json:"hopReady" cbor:"1,keyasint"`
+	// HopReason says why not; empty when ready. A short phrase, no paths.
+	HopReason string `json:"hopReason,omitempty" cbor:"2,keyasint,omitempty"`
+	// SlotA and SlotB are the verdict the loader would give each slot as the
+	// agent evaluates it (LoaderVerdict*). 0: not checked.
+	SlotA uint8 `json:"slotA,omitempty" cbor:"3,keyasint,omitempty"`
+	SlotB uint8 `json:"slotB,omitempty" cbor:"4,keyasint,omitempty"`
+	// Digest is the lowercase hex SHA-256 of the loader file on the ESP;
+	// empty when there is none or the ESP could not be read.
+	Digest string `json:"digest,omitempty" cbor:"5,keyasint,omitempty"`
+	// Sealed: the disk key is TPM-sealed. SealBranch: the TPM index holds a
+	// branch for a loader boot (meaningful only when Sealed).
+	Sealed     bool `json:"sealed,omitempty" cbor:"6,keyasint,omitempty"`
+	SealBranch bool `json:"sealBranch,omitempty" cbor:"7,keyasint,omitempty"`
+	// Finalized: the loader is the removable-media boot file on the ESP and
+	// GRUB is only a backup.
+	Finalized bool `json:"finalized,omitempty" cbor:"8,keyasint,omitempty"`
+	// Current: the loader on the ESP is the one this OS release carries.
+	Current bool `json:"current,omitempty" cbor:"9,keyasint,omitempty"`
+}
+
+// LoaderTrust.SlotA and SlotB values, the numbering of the boot record.
+const (
+	LoaderVerdictNotChecked = 0
+	LoaderVerdictVerified   = 1
+	LoaderVerdictStatement  = 2 // statement missing or malformed
+	LoaderVerdictSignatures = 3 // signatures refused
+	LoaderVerdictBelowFloor = 4
+	LoaderVerdictFileSize   = 5 // file missing or wrong size
+	LoaderVerdictFileHash   = 6
+	LoaderVerdictArchTarget = 7 // wrong arch or target
+	LoaderVerdictReadError  = 8
+)
 
 // TPMSeal is the posture of the hash-only TPM protector and the boot anchor
 // (specs/tpm-sealing.md section 1). Never key material.
