@@ -18,6 +18,10 @@ func TestTPMChallengeQuoteKeysAreAdditive(t *testing.T) {
 	if got := hex.EncodeToString(old); got != "a1014101" {
 		t.Fatalf("request without QuoteAK: %s", got)
 	}
+	withClaim, _ := cbor.Marshal(TPMChallengeRequest{AKPublic: []byte{1}, QuoteAK: true, Claim: &TPMClaim{EKPublic: []byte{2}}})
+	if got := hex.EncodeToString(withClaim); got != "a301410102f503a1014102" {
+		t.Fatalf("request with claim: %s", got)
+	}
 	withKey, _ := cbor.Marshal(TPMChallengeRequest{AKPublic: []byte{1}, QuoteAK: true})
 	if got := hex.EncodeToString(withKey); got != "a201410102f5" {
 		t.Fatalf("request with QuoteAK: %s", got)

@@ -45,6 +45,10 @@ type TPMChallengeRequest struct {
 	// send a quote after the activation. An old backend ignores it and
 	// answers without a nonce: the device then stops after step 2.
 	QuoteAK bool `json:"quoteAk,omitempty" cbor:"2,keyasint,omitempty"`
+	// Claim is the EK claim, sent with QuoteAK by a device that was asked
+	// to attest, so that a device nobody asks never reads its EK. The
+	// backend stores it as it stores the onboarding claim.
+	Claim *TPMClaim `json:"claim,omitempty" cbor:"3,keyasint,omitempty"`
 }
 
 // TPMChallengeResponse carries the TPM2B_ID_OBJECT and TPM2B_ENCRYPTED_SECRET
