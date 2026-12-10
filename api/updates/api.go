@@ -251,6 +251,48 @@ type BoardArtifact struct {
 	Dev *BoardDev `json:"dev,omitempty" cbor:"13,keyasint,omitempty" bson:"dev,omitempty"`
 	// Signatures is the algorithm-tagged list over Statement() (sigverify).
 	Signatures []sigverify.Sig `json:"signatures,omitempty" cbor:"14,keyasint,omitempty" bson:"signatures,omitempty"`
+	// LoaderStatement is the boot statement the admiral-boot loader starts
+	// this board with (admiral-boot wave 4, W4-D11). Nil for a board that only
+	// GRUB boots. The two blobs authenticate themselves (release signatures
+	// the loader and the agent verify), so, like the URLs, the descriptor is
+	// not part of Statement(): an agent that does not know the field installs
+	// the board as before.
+	LoaderStatement *BoardLoaderStatement `json:"loader_statement,omitempty" cbor:"15,keyasint,omitempty" bson:"loader_statement,omitempty"`
+}
+
+// BoardLoaderStatement describes the two slot files of a board's boot
+// statement: the statement (kernel, initrd and board.dtb of one base release)
+// and its signatures. They are written into each slot as
+// BoardLoaderStatementFile and BoardLoaderSignaturesFile, the names the loader
+// reads; the shared board image has no boot statement of its own.
+type BoardLoaderStatement struct {
+	Statement  BoardDispatchBlob `json:"statement" cbor:"1,keyasint" bson:"statement"`
+	Signatures BoardDispatchBlob `json:"signatures" cbor:"2,keyasint" bson:"signatures"`
+}
+
+const (
+	// BoardLoaderStatementFile and BoardLoaderSignaturesFile are the fixed
+	// slot paths of a board's boot statement and its signatures.
+	BoardLoaderStatementFile  = "boot.stmt"
+	BoardLoaderSignaturesFile = "boot.sigs"
+	// MaxBoardLoaderStatementSize and MaxBoardLoaderSignaturesSize are the
+	// loader's own bounds for the two files (BSP boot_statement.py).
+	MaxBoardLoaderStatementSize  = 4104
+	MaxBoardLoaderSignaturesSize = 98304
+)
+
+// Validate checks the two descriptors' shape, not the statement.
+func (b *BoardLoaderStatement) Validate() error {
+	if b == nil {
+		return badField("loader_statement")
+	}
+	if b.Statement.Validate(MaxBoardLoaderStatementSize) != nil {
+		return badField("loader_statement.statement")
+	}
+	if b.Signatures.Validate(MaxBoardLoaderSignaturesSize) != nil {
+		return badField("loader_statement.signatures")
+	}
+	return nil
 }
 
 // BoardDev restricts a dev board artifact to named devices and a window.
@@ -453,6 +495,14 @@ func (a *BoardArtifact) Validate() error {
 	}
 	if a.Dev != nil {
 		if err := a.Dev.Validate(); err != nil {
+			return err
+		}
+	}
+	if a.LoaderStatement != nil {
+		if a.BootSignature == nil {
+			return badField("loader_statement")
+		}
+		if err := a.LoaderStatement.Validate(); err != nil {
 			return err
 		}
 	}
