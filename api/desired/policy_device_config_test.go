@@ -93,6 +93,10 @@ func TestPolicyEveryFieldPopulated(t *testing.T) {
 			if v.IsNil() && path == "Policy.Identity" {
 				return
 			}
+			// bootloader has no default value: absent means change nothing.
+			if v.IsNil() && path == "Policy.Bootloader" {
+				return
+			}
 			if v.IsNil() {
 				t.Errorf("%s is nil", path)
 				return

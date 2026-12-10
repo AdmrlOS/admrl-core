@@ -73,6 +73,84 @@ type LoaderTrust struct {
 	Finalized bool `json:"finalized,omitempty" cbor:"8,keyasint,omitempty"`
 	// Current: the loader on the ESP is the one this OS release carries.
 	Current bool `json:"current,omitempty" cbor:"9,keyasint,omitempty"`
+	// The fields below report the fleet-driven move (desired
+	// DevicePolicy.Bootloader, specs/admiral-boot-wave5.md). All empty on a
+	// device whose policy never asked and that has nothing in progress.
+	// State is LoaderState*.
+	State string `json:"state,omitempty" cbor:"10,keyasint,omitempty"`
+	// ReasonCode is LoaderReason*: why HopReady is false, why State is
+	// blocked or failed, or what the device is waiting for. A reader shows an
+	// unknown code as is.
+	ReasonCode string `json:"reasonCode,omitempty" cbor:"11,keyasint,omitempty"`
+	// Attempts is the number of failed attempts in the current series (one
+	// series per loader digest and OS version).
+	Attempts uint8 `json:"attempts,omitempty" cbor:"12,keyasint,omitempty"`
+	// LastError is the last failure in words: at most LoaderLastErrorMax
+	// bytes, no paths, no identifiers.
+	LastError string `json:"lastError,omitempty" cbor:"13,keyasint,omitempty"`
+	// RetryAt is when the next attempt may start, in Unix seconds; 0 when
+	// none is scheduled. Set once per failed attempt.
+	RetryAt int64 `json:"retryAt,omitempty" cbor:"14,keyasint,omitempty"`
+	// LoaderBoots counts committed boots in which the loader kept its own
+	// boot record, on distinct boot ids, capped at 255.
+	LoaderBoots uint8 `json:"loaderBoots,omitempty" cbor:"15,keyasint,omitempty"`
+}
+
+// LoaderLastErrorMax bounds LoaderTrust.LastError.
+const LoaderLastErrorMax = 200
+
+// LoaderTrust.State values.
+const (
+	LoaderStateBlocked       = "blocked"        // the policy wants the loader and a gate is closed
+	LoaderStatePendingReboot = "pending_reboot" // installed, waiting for an allowed reboot
+	LoaderStateHop           = "hop"            // loader first, GRUB second, GRUB's boot record
+	LoaderStateRecord        = "record"         // loader first, GRUB second, the loader's own record
+	LoaderStateFinalized     = "finalized"      // loader is the removable-media boot file
+	LoaderStateRemoving      = "removing"       // moving back to GRUB
+	LoaderStateFailed        = "failed"         // attempt cap reached; nothing further is tried
+)
+
+// LoaderTrust.ReasonCode values.
+const (
+	LoaderReasonNotUEFI             = "not_uefi"
+	LoaderReasonNoLoaderInOS        = "no_loader_in_os"
+	LoaderReasonAgentNotStaging     = "agent_not_staging"
+	LoaderReasonCustomBoard         = "custom_board"
+	LoaderReasonSealedOrg           = "sealed_org"
+	LoaderReasonSealLegacy          = "seal_legacy"
+	LoaderReasonSealNoBranch        = "seal_no_branch"
+	LoaderReasonSealedRecord        = "sealed_record_unproven"
+	LoaderReasonOrgSignatureMissing = "org_loader_signature_missing"
+	LoaderReasonSlotARefused        = "slot_a_refused"
+	LoaderReasonSlotBRefused        = "slot_b_refused"
+	LoaderReasonESPUnreadable       = "esp_unreadable"
+	LoaderReasonLoaderNotCurrent    = "loader_not_current"
+	LoaderReasonTrialArmed          = "trial_armed"
+	LoaderReasonExitMode            = "exit_mode"
+	LoaderReasonSlotLocked          = "slot_locked"
+	LoaderReasonRebootRefused       = "reboot_refused"
+	LoaderReasonAwaitingBoots       = "awaiting_boots"
+	LoaderReasonFinalizedStays      = "finalized_stays"
+	// Failure codes (State failed, or blocked until RetryAt).
+	LoaderReasonNotBootedAfterHop = "not_booted_after_hop"
+	LoaderReasonLoaderReturned    = "loader_returned"
+	LoaderReasonRecordFailed      = "record_failed"
+	LoaderReasonFinalizeFailed    = "finalize_failed"
+	LoaderReasonRemoveFailed      = "remove_failed"
+)
+
+// LoaderReasons returns every LoaderReason* code, for readers that map codes
+// to text and want a test that none is missing.
+func LoaderReasons() []string {
+	return []string{
+		LoaderReasonNotUEFI, LoaderReasonNoLoaderInOS, LoaderReasonAgentNotStaging, LoaderReasonCustomBoard,
+		LoaderReasonSealedOrg, LoaderReasonSealLegacy, LoaderReasonSealNoBranch, LoaderReasonSealedRecord,
+		LoaderReasonOrgSignatureMissing, LoaderReasonSlotARefused, LoaderReasonSlotBRefused,
+		LoaderReasonESPUnreadable, LoaderReasonLoaderNotCurrent, LoaderReasonTrialArmed, LoaderReasonExitMode,
+		LoaderReasonSlotLocked, LoaderReasonRebootRefused, LoaderReasonAwaitingBoots,
+		LoaderReasonFinalizedStays, LoaderReasonNotBootedAfterHop, LoaderReasonLoaderReturned,
+		LoaderReasonRecordFailed, LoaderReasonFinalizeFailed, LoaderReasonRemoveFailed,
+	}
 }
 
 // LoaderTrust.SlotA and SlotB values, the numbering of the boot record.
