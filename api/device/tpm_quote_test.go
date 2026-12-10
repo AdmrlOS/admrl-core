@@ -68,7 +68,21 @@ func TestAttestReasonsClosed(t *testing.T) {
 			t.Fatalf("%s has verdict %q", r, AttestVerdictOf(r))
 		}
 	}
-	if len(seen) != 19 || AttestVerdictOf("") != "" || AttestVerdictOf("new_code") != "" {
+	if len(seen) != 22 || AttestVerdictOf("") != "" || AttestVerdictOf("new_code") != "" {
 		t.Fatalf("%d reasons", len(seen))
+	}
+}
+
+func TestQuoteRequestAgentLaunchesIsAdditive(t *testing.T) {
+	without, _ := cbor.Marshal(TPMQuoteRequest{Quoted: []byte{1}, Signature: []byte{2}})
+	if got := hex.EncodeToString(without); got != "a2014101024102" {
+		t.Fatalf("request without launches: %s", got)
+	}
+	with, _ := cbor.Marshal(TPMQuoteRequest{Quoted: []byte{1}, Signature: []byte{2}, AgentLaunches: [][]byte{{3}}})
+	if got := hex.EncodeToString(with); got != "a301410102410205814103" {
+		t.Fatalf("request with launches: %s", got)
+	}
+	if TPMQuotePCRs != [...]int{4, 7, 11, 13} {
+		t.Fatalf("quote PCRs %v", TPMQuotePCRs)
 	}
 }

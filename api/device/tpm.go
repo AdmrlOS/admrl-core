@@ -74,8 +74,18 @@ type TPMAttestResponse struct {
 }
 
 // TPMQuotePCRs are the PCRs of the quote (SHA-256 bank): the boot chain (4),
-// the Secure Boot policy (7) and the boot statement the loader measured (11).
-var TPMQuotePCRs = [...]int{4, 7, 11}
+// the Secure Boot policy (7), the boot statement the loader measured (11)
+// and the agent binaries the launcher started this boot (TPMAgentPCR).
+var TPMQuotePCRs = [...]int{4, 7, 11, TPMAgentPCR}
+
+const (
+	// TPMAgentPCR is the PCR the launcher extends with the SHA-256 of each
+	// distinct agent binary it starts, on an OS whose signed command line
+	// says admrl.agent_measure=1. It stays zero everywhere else.
+	TPMAgentPCR = 13
+	// TPMAgentLaunchesMax bounds TPMQuoteRequest.AgentLaunches.
+	TPMAgentLaunchesMax = 16
+)
 
 const (
 	// CapAttestQuote is the capability an agent advertises when it can run
@@ -103,6 +113,11 @@ type TPMQuoteRequest struct {
 	EventLog []byte `json:"eventLog,omitempty" cbor:"3,keyasint,omitempty"`
 	// LogTruncated: the log was longer than TPMEventLogMax and is not sent.
 	LogTruncated bool `json:"logTruncated,omitempty" cbor:"4,keyasint,omitempty"`
+	// AgentLaunches are the SHA-256 digests the launcher extended into
+	// TPMAgentPCR this boot, in order (at most TPMAgentLaunchesMax). The
+	// firmware event log does not hold them, so the backend replays that
+	// PCR from this list. Absent when the launcher measured nothing.
+	AgentLaunches [][]byte `json:"agentLaunches,omitempty" cbor:"5,keyasint,omitempty"`
 }
 
 // TPMQuoteResponse is the backend's verdict.
@@ -144,6 +159,9 @@ const (
 	AttestReasonLogTooLarge  = "log_too_large"
 	AttestReasonLogMalformed = "log_malformed"
 	AttestReasonInternal     = "internal"
+	// AttestReasonAgentNotMeasured: the release says its launcher measures
+	// the agent but TPMAgentPCR is still zero (a platform fault).
+	AttestReasonAgentNotMeasured = "agent_not_measured"
 
 	AttestReasonEKMismatch       = "ek_certificate_mismatch"
 	AttestReasonAKNotActivated   = "ak_not_activated"
@@ -154,6 +172,10 @@ const (
 	AttestReasonStatementUnknown = "statement_unknown"
 	AttestReasonStatementRefused = "statement_refused"
 	AttestReasonLoaderUnknown    = "loader_unknown"
+	// AttestReasonAgentUnknown / AgentRefused: a measured agent binary is not
+	// one a published release names, or only a refused release names it.
+	AttestReasonAgentUnknown = "agent_unknown"
+	AttestReasonAgentRefused = "agent_refused"
 )
 
 // AttestVerdictOf is the verdict a reason code belongs to ("" for an unknown
@@ -162,10 +184,11 @@ func AttestVerdictOf(reason string) string {
 	switch reason {
 	case AttestReasonNoTPM, AttestReasonNoEKCert, AttestReasonEKChain, AttestReasonNotLoader, AttestReasonBankInactive, AttestReasonAgentTooOld:
 		return AttestVerdictUnattestable
-	case AttestReasonLogMissing, AttestReasonLogTooLarge, AttestReasonLogMalformed, AttestReasonInternal:
+	case AttestReasonLogMissing, AttestReasonLogTooLarge, AttestReasonLogMalformed, AttestReasonInternal, AttestReasonAgentNotMeasured:
 		return AttestVerdictCannotVerify
 	case AttestReasonEKMismatch, AttestReasonAKNotActivated, AttestReasonQuoteSignature, AttestReasonQuoteNonce, AttestReasonQuoteSelection,
-		AttestReasonLogReplay, AttestReasonStatementUnknown, AttestReasonStatementRefused, AttestReasonLoaderUnknown:
+		AttestReasonLogReplay, AttestReasonStatementUnknown, AttestReasonStatementRefused, AttestReasonLoaderUnknown,
+		AttestReasonAgentUnknown, AttestReasonAgentRefused:
 		return AttestVerdictFailed
 	}
 	return ""
@@ -175,8 +198,9 @@ func AttestVerdictOf(reason string) string {
 func AttestReasons() []string {
 	return []string{
 		AttestReasonNoTPM, AttestReasonNoEKCert, AttestReasonEKChain, AttestReasonNotLoader, AttestReasonBankInactive, AttestReasonAgentTooOld,
-		AttestReasonLogMissing, AttestReasonLogTooLarge, AttestReasonLogMalformed, AttestReasonInternal,
+		AttestReasonLogMissing, AttestReasonLogTooLarge, AttestReasonLogMalformed, AttestReasonInternal, AttestReasonAgentNotMeasured,
 		AttestReasonEKMismatch, AttestReasonAKNotActivated, AttestReasonQuoteSignature, AttestReasonQuoteNonce, AttestReasonQuoteSelection,
 		AttestReasonLogReplay, AttestReasonStatementUnknown, AttestReasonStatementRefused, AttestReasonLoaderUnknown,
+		AttestReasonAgentUnknown, AttestReasonAgentRefused,
 	}
 }
