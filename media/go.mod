@@ -1,6 +1,6 @@
 module github.com/qdynamicsco/admrl-core/media
 
-go 1.25.0
+go 1.27.3
 
 require (
 	github.com/aws/aws-sdk-go-v2/config v1.33.9
@@ -26,10 +26,12 @@ require (
 	github.com/aws/smithy-go v1.28.5 // indirect
 	github.com/docker/cli v29.5.3+incompatible // indirect
 	github.com/docker/docker-credential-helpers v0.9.3 // indirect
+	github.com/fxamacker/cbor/v2 v2.9.1 // indirect
 	github.com/klauspost/compress v1.18.6 // indirect
 	github.com/opencontainers/go-digest v1.0.0 // indirect
 	github.com/opencontainers/image-spec v1.1.1 // indirect
 	github.com/sirupsen/logrus v1.9.4 // indirect
+	github.com/x448/float16 v0.8.4 // indirect
 	golang.org/x/sync v0.21.0 // indirect
 	golang.org/x/sys v0.46.0 // indirect
 	gotest.tools/v3 v3.5.2 // indirect
