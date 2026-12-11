@@ -36,7 +36,10 @@ const (
 const (
 	KeyProtectorTPM        = "tpm"        // sealed to TPM policy
 	KeyProtectorPassphrase = "passphrase" // operator passphrase only
-	KeyProtectorNone       = "none"
+	// KeyProtectorRPiOTP: derived by the Raspberry Pi firmware from the OTP
+	// device key. Bound to the board, not to a verified boot chain.
+	KeyProtectorRPiOTP = "rpi-otp"
+	KeyProtectorNone   = "none"
 )
 
 // SecurityPosture is the device's hardware trust and disk encryption state,

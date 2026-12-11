@@ -367,13 +367,25 @@ func TestJobRefusals(t *testing.T) {
 			j.Seed.Archives[0].Digest = "sha256:xyz"
 			j.SeedTars = tarFor(j.Seed)
 		}, "digest"},
-		"tars without seed":          {func(j *Job) { j.SeedTars = []string{"/x/a.tar"} }, "without a seed"},
-		"tar without workload":       {func(j *Job) { j.WorkloadTar = "/x/a.tar" }, "without a workload"},
-		"bad format":                 {func(j *Job) { j.Format = "vhd" }, "format"},
-		"bad policy":                 {func(j *Job) { j.InstallPolicy = json.RawMessage(`[]`) }, "install policy"},
-		"no base":                    {func(j *Job) { j.Base = "" }, "base"},
-		"reserved extra file":        {func(j *Job) { j.Files = map[string][]byte{"admrl-token": nil} }, "file name"},
-		"agent-like extra file":      {func(j *Job) { j.Files = map[string][]byte{"admrl-amd64-v1": nil} }, "file name"},
+		"tars without seed":             {func(j *Job) { j.SeedTars = []string{"/x/a.tar"} }, "without a seed"},
+		"tar without workload":          {func(j *Job) { j.WorkloadTar = "/x/a.tar" }, "without a workload"},
+		"bad format":                    {func(j *Job) { j.Format = "vhd" }, "format"},
+		"bad policy":                    {func(j *Job) { j.InstallPolicy = json.RawMessage(`[]`) }, "install policy"},
+		"no base":                       {func(j *Job) { j.Base = "" }, "base"},
+		"reserved extra file":           {func(j *Job) { j.Files = map[string][]byte{"admrl-token": nil} }, "file name"},
+		"agent-like extra file":         {func(j *Job) { j.Files = map[string][]byte{"admrl-amd64-v1": nil} }, "file name"},
+		"device key file as extra file": {func(j *Job) { j.Files = map[string][]byte{DeviceKeyRequestFileName: nil} }, "file name"},
+		"device key on an iso":          {func(j *Job) { j.ProvisionDeviceKey, j.Format = true, "iso" }, "device key"},
+		"device key in installer mode":  {func(j *Job) { j.ProvisionDeviceKey, j.InstallerMode = true, true }, "device key"},
+		"device key with a workload": {func(j *Job) {
+			j.ProvisionDeviceKey = true
+			j.Workload = &container.Configuration{Image: "nginx:1"}
+		}, "device key"},
+		"device key with a seed": {func(j *Job) {
+			j.ProvisionDeviceKey = true
+			j.Seed = okSeed()
+			j.SeedTars = tarFor(j.Seed)
+		}, "device key"},
 		"preload files without seed": {func(j *Job) { j.PreloadFiles = map[string][]byte{"local-root.json": nil} }, "without a seed"},
 		"preload file shadows seed.json": {func(j *Job) {
 			j.Seed = okSeed()
@@ -740,5 +752,23 @@ func TestToolsIMGFailureLeavesNoOutput(t *testing.T) {
 	}
 	if left, _ := os.ReadDir(scratch); len(left) != 0 {
 		t.Fatalf("scratch %v", left)
+	}
+}
+
+// The device key request is a file of its own on DATA, written only on request.
+func TestStageDeviceKeyRequest(t *testing.T) {
+	for _, want := range []bool{false, true} {
+		dir := t.TempDir()
+		j := Job{Format: "img", ProvisionDeviceKey: want}
+		if err := j.stage(dir, Hooks{}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(filepath.Join(dir, DeviceKeyRequestFileName))
+		if want && (err != nil || string(got) != "requested\n") {
+			t.Fatalf("request file %q, %v", got, err)
+		}
+		if !want && !os.IsNotExist(err) {
+			t.Fatalf("request file written without a request: %v", err)
+		}
 	}
 }

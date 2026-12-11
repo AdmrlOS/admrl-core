@@ -49,6 +49,10 @@ type Job struct {
 	Network *network.NetworkConfiguration
 	// InstallerMode writes install_mode ("enabled").
 	InstallerMode bool
+	// ProvisionDeviceKey writes DeviceKeyRequestFileName: the agent burns
+	// a Raspberry Pi OTP device key at first boot (irreversible) and encrypts
+	// main with it. IMG only, not installer mode, no preload (main is wiped).
+	ProvisionDeviceKey bool
 	// Files are extra provisioning files (name -> content, 0644) written next
 	// to the others (DATA root on an IMG, /assets on an ISO).
 	Files map[string][]byte
@@ -145,6 +149,9 @@ func (j *Job) check() error {
 	if j.Workload != nil && j.Seed != nil {
 		return errors.New("media carry either a workload or a seed, never both")
 	}
+	if j.ProvisionDeviceKey && (j.Format != "img" || j.InstallerMode || j.Workload != nil || j.Seed != nil) {
+		return errors.New("a device key request needs a disk image without installer mode or preload (first boot wipes main)")
+	}
 	if j.WorkloadTar != "" && j.Workload == nil {
 		return errors.New("workload archive without a workload")
 	}
@@ -190,7 +197,7 @@ func (j *Job) check() error {
 	return nil
 }
 
-var reservedFile = map[string]bool{"config.json": true, TokenFileName: true, InstallPolicyFileName: true, "network.json": true, "install_mode": true, "preload": true}
+var reservedFile = map[string]bool{"config.json": true, TokenFileName: true, InstallPolicyFileName: true, "network.json": true, "install_mode": true, "preload": true, DeviceKeyRequestFileName: true}
 
 var safeName = regexp.MustCompile(`^[A-Za-z0-9._+-]{1,255}$`)
 
@@ -305,6 +312,11 @@ func (j *Job) stage(dir string, h Hooks) error {
 	if j.InstallerMode {
 		if err := os.WriteFile(filepath.Join(dir, "install_mode"), []byte("enabled"), 0644); err != nil {
 			return fmt.Errorf("failed to write installer mode flag: %w", err)
+		}
+	}
+	if j.ProvisionDeviceKey {
+		if err := os.WriteFile(filepath.Join(dir, DeviceKeyRequestFileName), []byte("requested\n"), 0644); err != nil {
+			return fmt.Errorf("failed to write device key request: %w", err)
 		}
 	}
 	return nil

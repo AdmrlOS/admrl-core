@@ -37,6 +37,12 @@ const TokenFileName = "admrl-token"
 // InstallPolicyFileName is the install policy file on DATA and in ISO assets.
 const InstallPolicyFileName = "install-policy.json"
 
+// DeviceKeyRequestFileName on DATA asks the agent to burn a device key into a
+// Raspberry Pi's blank OTP key rows at boot and encrypt main with it (its
+// presence is the consent; admiral-init internal/system/crypto reads it).
+// Frozen: media in the field carry this name.
+const DeviceKeyRequestFileName = "rpi-otp-key.provision"
+
 // AgentFileName is the one agent binary the media carries.
 const AgentFileName = "admrl-0000-installer"
 
