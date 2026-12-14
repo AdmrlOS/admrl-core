@@ -1,0 +1,23 @@
+{
+  "comment": "TEST KEY ONLY. seed = bytes 0x00..0x1f. BSP 3ff35d9 test_v2_exact_vector_and_strictness statement; URLs excluded. Regenerate: go test ./api/updates -run TestBoardV2SignedVector -update",
+  "seed_hex": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+  "public_key": "A6EHv/POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg=",
+  "statement": "admiral-board/v2\nboard=seeed-j4012\nrevision=1\ntarget=nvidia-tegra234\nversion=1.2.3\nbase_release=base-1.2.0-ci-123-1-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ndtb=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\ndtb_size=1234\nboot_sig=cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\nboot_sig_size=310\n",
+  "artifact": {
+    "board_id": "seeed-j4012",
+    "revision": 1,
+    "base_target": "nvidia-tegra234",
+    "base_version": "1.2.3",
+    "base_release": "base-1.2.0-ci-123-1-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "url": "https://releases.example.test/system/blobs/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "size": 1234,
+    "key_id": "release-test",
+    "signature": "ZM30YX07OOde+/Tb4ge/vvhMLCymFmsXU/texgrLcYwECnG9NReUFVPxXGXni9b6N05dyHpcFcsH7Rf51QM7AQ==",
+    "boot_signature": {
+      "url": "https://releases.example.test/system/blobs/cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "size": 310
+    }
+  }
+}

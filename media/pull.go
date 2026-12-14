@@ -2,23 +2,17 @@ package media
 
 import (
 	"context"
-	"encoding/base64"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
-	"time"
 
-	aws_config "github.com/aws/aws-sdk-go-v2/config"
-	"github.com/aws/aws-sdk-go-v2/credentials"
-	"github.com/aws/aws-sdk-go-v2/service/ecr"
 	"github.com/google/go-containerregistry/pkg/authn"
 	"github.com/google/go-containerregistry/pkg/crane"
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/uuid"
-	"github.com/qdynamicsco/admrl-core/api/container"
 	"github.com/qdynamicsco/admrl-core/api/desired"
 	"github.com/qdynamicsco/admrl-core/api/standalone"
 )
@@ -74,72 +68,11 @@ func saveTag(ref string) string {
 	return tag
 }
 
-// AuthFor returns the authenticator for ref from a cloud registry
-// credential, nil for none (anonymous). ECR keys are exchanged for a token
-// with those keys only: the assembler's own ambient AWS identity (env, shared
-// config, instance role) is never used, so a customer's preload cannot read
-// ECR as Admiral.
-func AuthFor(ctx context.Context, ref name.Reference, a *container.AuthConfig) authn.Authenticator {
-	if a == nil {
-		return nil
-	}
-	reg := ref.Context().RegistryStr()
-	var auth authn.AuthConfig
-	hasAuth := false
-	// AWS ECR Direct Resolution
-	if a.AWS != nil && strings.Contains(reg, "amazonaws.com") {
-		if a.AWS.AccessKeyID != "" {
-			region := a.AWS.Region
-			if region == "" {
-				parts := strings.Split(reg, ".")
-				if len(parts) >= 4 && parts[1] == "dkr" && parts[2] == "ecr" {
-					region = parts[3]
-				}
-			}
-			ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-			defer cancel()
-			cfg, err := aws_config.LoadDefaultConfig(ctx,
-				aws_config.WithRegion(region),
-				aws_config.WithCredentialsProvider(credentials.NewStaticCredentialsProvider(
-					a.AWS.AccessKeyID,
-					a.AWS.SecretAccessKey,
-					a.AWS.SessionToken,
-				)),
-			)
-			if err == nil {
-				client := ecr.NewFromConfig(cfg)
-				out, err := client.GetAuthorizationToken(ctx, &ecr.GetAuthorizationTokenInput{})
-				if err == nil && len(out.AuthorizationData) > 0 && out.AuthorizationData[0].AuthorizationToken != nil {
-					if decoded, err := base64.StdEncoding.DecodeString(*out.AuthorizationData[0].AuthorizationToken); err == nil {
-						parts := strings.SplitN(string(decoded), ":", 2)
-						if len(parts) == 2 {
-							auth = authn.AuthConfig{Username: parts[0], Password: parts[1]}
-							hasAuth = true
-						}
-					}
-				}
-			}
-		}
-		// Without explicit keys the pull is anonymous.
-	} else if a.Username != "" || a.RegistryToken != "" {
-		auth = authn.AuthConfig{Username: a.Username, Password: a.Password, RegistryToken: a.RegistryToken}
-		if auth.Username == "" && auth.RegistryToken != "" {
-			auth.Username = "<token>"
-			auth.Password = auth.RegistryToken
-		}
-		hasAuth = true
-	}
-	if !hasAuth {
-		return nil
-	}
-	return authn.FromConfig(auth)
-}
-
 // PullRequest is one cloud workload image pull.
 type PullRequest struct {
 	Ref      string
-	Auth     *container.AuthConfig
-	Arch     string // default amd64
+	Auth     authn.Authenticator // nil: anonymous (cloudauth.For resolves a cloud credential)
+	Arch     string              // default amd64
 	CacheDir string
 	Registry Registry // nil: Crane
 	// Cached runs on a reused or freshly written archive (cache bookkeeping).
@@ -166,7 +99,7 @@ func PullTar(ctx context.Context, r PullRequest) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("invalid image ref: %w", err)
 	}
-	auth := AuthFor(ctx, ref, r.Auth)
+	auth := r.Auth
 	// The true network digest names the archive (the device keys on it).
 	digest, err := reg.Digest(ctx, r.Ref, arch, auth)
 	if err != nil {

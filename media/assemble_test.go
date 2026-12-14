@@ -284,25 +284,6 @@ func TestRegistryKeychainPerHost(t *testing.T) {
 	}
 }
 
-// A cloud ECR credential without keys never falls back to the ambient AWS
-// identity: the pull is anonymous.
-func TestAuthForNeverAmbientAWS(t *testing.T) {
-	t.Setenv("AWS_ACCESS_KEY_ID", "AKIAAMBIENT")
-	t.Setenv("AWS_SECRET_ACCESS_KEY", "ambient")
-	ref, _ := name.ParseReference("123456789012.dkr.ecr.eu-west-1.amazonaws.com/app:1")
-	if a := AuthFor(context.Background(), ref, &container.AuthConfig{AWS: &container.AWSAuthConfig{Region: "eu-west-1"}}); a != nil {
-		t.Fatalf("ambient credentials used: %v", a)
-	}
-	if a := AuthFor(context.Background(), ref, nil); a != nil {
-		t.Fatal("auth without config")
-	}
-	hub, _ := name.ParseReference("nginx:1")
-	c, _ := AuthFor(context.Background(), hub, &container.AuthConfig{RegistryToken: "tok"}).Authorization()
-	if c.Username != "<token>" || c.Password != "tok" {
-		t.Fatalf("token auth %+v", c)
-	}
-}
-
 func TestPullTarCachesByDigest(t *testing.T) {
 	reg := newFakeRegistry(t, map[string]string{"ghcr.io/acme/app:v1": "A"})
 	dir := t.TempDir()

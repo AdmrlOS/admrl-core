@@ -8,7 +8,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/ecr v1.59.0
 	github.com/google/go-containerregistry v0.21.7
 	github.com/google/uuid v1.6.0
-	github.com/qdynamicsco/admrl-core v0.1.4-0.20261122142552-019c8e2497fc
+	github.com/qdynamicsco/admrl-core v0.1.22
 )
 
 require (

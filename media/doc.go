@@ -30,8 +30,13 @@
 // is the cloud single-image pull with its digest cache; Flights shares pulls
 // between cancellable waiters. Registry is the swappable client (Crane in
 // production). Credentials come only from the caller (RegistryKeychain for
-// standalone RegistryAuth, AuthFor for a cloud AuthConfig): the ambient AWS
-// identity and docker config are never used.
+// standalone RegistryAuth, package cloudauth for a cloud AuthConfig): the
+// ambient AWS identity and docker config are never used.
 //
 // PreflightTools checks the userspace tool versions the assembly needs.
+// PublicTransport is the HTTP transport that dials public addresses only.
+//
+// Subpackages: board (signed board files on IMG media), boardsdk (the
+// device tree SDK and its sandbox), assembler (the standalone assembler
+// binary `admrl build` runs) and cloudauth (cloud registry credentials).
 package media
