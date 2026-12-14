@@ -1,0 +1,28 @@
+# Admiral configuration ros2_shared_memory (00000000-0000-4000-8000-00000000c0de) version 1.
+# x-admrl keys carry Admiral-only settings; docker compose ignores them.
+name: ros2_shared_memory
+x-admrl:
+  version: 1
+  configuration:
+    id: 00000000-0000-4000-8000-00000000c0de
+    name: ros2_shared_memory
+    version: 1
+services:
+  camera:
+    image: registry.example.test/robot/camera:1.4
+    restart: always
+    network_mode: host
+    shm_size: 1g
+    ipc: shareable
+  perception:
+    image: registry.example.test/robot/perception:1.4
+    depends_on:
+      camera:
+        condition: service_started
+    restart: always
+    network_mode: host
+    ipc: service:camera
+  telemetry:
+    image: registry.example.test/robot/telemetry:1.4
+    restart: always
+    network_mode: host

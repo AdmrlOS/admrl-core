@@ -1,0 +1,72 @@
+{
+  "version": 2,
+  "desiredState": "RUNNING",
+  "network": {
+    "mode": "host"
+  },
+  "services": {
+    "camera": {
+      "image": "registry.example.test/robot/camera:1.4",
+      "command": [],
+      "environment": {},
+      "ports": [],
+      "mounts": [],
+      "volumes": [],
+      "restart": "always",
+      "secrets": [],
+      "tty": false,
+      "readOnlyRoot": false,
+      "ephemeralRoot": false,
+      "processDefaults": "image",
+      "shmSize": "1Gi",
+      "ipc": "shareable"
+    },
+    "perception": {
+      "image": "registry.example.test/robot/perception:1.4",
+      "command": [],
+      "environment": {},
+      "ports": [],
+      "mounts": [],
+      "volumes": [],
+      "dependsOn": {
+        "camera": {
+          "condition": "service_started"
+        }
+      },
+      "restart": "always",
+      "secrets": [],
+      "tty": false,
+      "readOnlyRoot": false,
+      "ephemeralRoot": false,
+      "processDefaults": "image",
+      "ipc": "service:camera"
+    },
+    "telemetry": {
+      "image": "registry.example.test/robot/telemetry:1.4",
+      "command": [],
+      "environment": {},
+      "ports": [],
+      "mounts": [],
+      "volumes": [],
+      "restart": "always",
+      "secrets": [],
+      "tty": false,
+      "readOnlyRoot": false,
+      "ephemeralRoot": false,
+      "processDefaults": "image"
+    }
+  },
+  "volumes": {},
+  "options": {
+    "hostResolv": false,
+    "hostHosts": false,
+    "isolateDevices": false,
+    "exposeDBus": false,
+    "disableHostBluetooth": false,
+    "newPrivileges": false,
+    "privileged": false,
+    "parentCgroupDevices": false,
+    "capabilities": [],
+    "devices": []
+  }
+}

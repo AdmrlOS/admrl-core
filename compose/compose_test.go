@@ -164,6 +164,7 @@ func TestComposeCorpusExpectations(t *testing.T) {
 		"units":                      {},
 		"admrl_full":                 {},
 		"pre_admiral_systemd":        {},
+		"ros2_shared_memory":         {},
 		"systemd_read_only_negative": {errors: []string{"services.root.x-admrl.systemd~writable root"}},
 	}
 	for name, want := range cases {
@@ -195,7 +196,7 @@ func TestComposeCorpusExpectations(t *testing.T) {
 				}
 				check("export warning", w, want.exportWarnings)
 			}
-			if name == "admrl_full" || name == "host_access" || name == "node_red" || name == "units" || name == "yaml11_scalars" || name == "pre_admiral_systemd" {
+			if name == "admrl_full" || name == "host_access" || name == "node_red" || name == "units" || name == "yaml11_scalars" || name == "pre_admiral_systemd" || name == "ros2_shared_memory" {
 				// Only the restart-default-free and fully explicit files
 				// import without any warning.
 				if len(res.Warnings) != 0 {
@@ -227,6 +228,11 @@ func TestComposeCorpusMappings(t *testing.T) {
 	gp := loadComposeCase(t, "grafana_prometheus").Spec
 	if gp.Services["grafana"].User != "472" || len(gp.Services["prometheus"].Args) != 2 || len(gp.Services["prometheus"].Command) != 0 {
 		t.Fatalf("grafana/prometheus: %+v", gp.Services)
+	}
+	rs := loadComposeCase(t, "ros2_shared_memory").Spec
+	if rs.EffectiveNetworkMode() != "host" || rs.Services["camera"].IPC != "shareable" || rs.Services["camera"].ShmSize != "1Gi" ||
+		rs.Services["perception"].IPC != "service:camera" || rs.Services["telemetry"].IPC != "" {
+		t.Fatalf("ros2 shared memory: %+v", rs.Services)
 	}
 	nr := loadComposeCase(t, "node_red").Spec.Services["node-red"]
 	if nr.ProcessDefaults != container.ProcessDefaultsImage || nr.Restart != "always" {
@@ -377,6 +383,10 @@ func TestComposeRejections(t *testing.T) {
 		{"unknown cap", base + "    cap_add: [FROB]\n", "services.web.cap_add[0]", "unknown capability"},
 		{"pid", base + "    pid: host\n", "services.web.pid", "pid"},
 		{"ipc", base + "    ipc: host\n", "services.web.ipc", "ipc"},
+		{"ipc container", base + "    ipc: container:abc\n", "services.web.ipc", "never shared"},
+		{"ipc none", base + "    ipc: none\n", "services.web.ipc", "shareable"},
+		{"ipc unknown service", base + "    ipc: service:camera\n", "services", "camera"},
+		{"ipc joiner shm_size", "services:\n  a:\n    image: x.example.test/a:1\n  b:\n    image: x.example.test/b:1\n    ipc: service:a\n    shm_size: 64m\n", "services", `set it on "a"`},
 		{"links", base + "    links: [db]\n", "services.web.links", "links"},
 		{"scale", base + "    scale: 2\n", "services.web.scale", "scale"},
 		{"userns_mode", base + "    userns_mode: host\n", "services.web.userns_mode", "userns_mode"},

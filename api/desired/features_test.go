@@ -14,7 +14,7 @@ import (
 // TestFeatureNamesPinned: feature names are wire contract.
 func TestFeatureNamesPinned(t *testing.T) {
 	want := []string{
-		"bootloader.policy", "configs", "deps.completed", "deps.healthy", "devices", "envelope", "health", "init", "labels", "limits.cpu",
+		"bootloader.policy", "configs", "deps.completed", "deps.healthy", "devices", "envelope", "health", "init", "ipc.share", "labels", "limits.cpu",
 		"limits.memlow", "limits.pids", "limits.shm", "limits.sysctls", "limits.ulimits", "net.dns", "net.names",
 		"process.args", "process.user", "restart.max", "security.caps", "security.privileged", "ssh.supportkeys", "stop", "systemd",
 	}
@@ -69,6 +69,8 @@ func TestServiceFeatures(t *testing.T) {
 		{"ulimits", container.Service{Ulimits: map[string]container.Ulimit{"nofile": {}}}, []string{FeatureLimitsUlimits}},
 		{"sysctls", container.Service{Sysctls: map[string]string{"net.x": "1"}}, []string{FeatureLimitsSysctls}},
 		{"shm", container.Service{ShmSizeBytes: 1}, []string{FeatureLimitsShm}},
+		{"ipc join", container.Service{IPC: "service:a"}, []string{FeatureIPCShare}},
+		{"ipc shareable", container.Service{IPC: container.IPCShareable}, []string{FeatureIPCShare}},
 		{"stop signal", container.Service{StopSignal: "SIGINT"}, []string{FeatureStop}},
 		{"stop grace", container.Service{StopGraceSeconds: 30}, []string{FeatureStop}},
 		{"init", container.Service{Init: true}, []string{FeatureInit}},

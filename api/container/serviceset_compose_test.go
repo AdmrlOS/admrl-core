@@ -1,8 +1,10 @@
 package container
 
 import (
+	"encoding/hex"
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -54,7 +56,7 @@ func composeSet() ServiceSet {
 				},
 				Requires: []string{"configs", "init"},
 			},
-			{Name: "migrate", Image: "busybox", Command: []string{"true"}, Restart: RestartNo},
+			{Name: "migrate", Image: "busybox", Command: []string{"true"}, Restart: RestartNo, IPC: "service:broker"},
 		},
 	}
 }
@@ -83,6 +85,9 @@ func TestComposeSetValidateOK(t *testing.T) {
 			s.ConfigFiles[0].Content = make([]byte, MaxConfigFileBytes)
 		},
 		"alias equals own name": func(s *ServiceSet) { s.Services[0].Aliases = []string{"broker"} },
+		"ipc owner shareable":   func(s *ServiceSet) { s.Services[0].IPC = IPCShareable },
+		"ipc private":           func(s *ServiceSet) { s.Services[1].IPC = "" },
+		"ipc owner sizes shm":   func(s *ServiceSet) { s.Services[0].ShmSizeBytes = 1 << 30 },
 	}
 	for name, mut := range ok {
 		s := composeSet()
@@ -152,6 +157,13 @@ func TestComposeSetValidateErrors(t *testing.T) {
 		{"sysctl host", func(s *ServiceSet) { b(s).Sysctls = map[string]string{"vm.swappiness": "1"} }, "not namespaced"},
 		{"sysctl net with host network", func(s *ServiceSet) { s.Network = &SetNetwork{Mode: NetworkModeHost} }, "net.* is not allowed with host network"},
 		{"shm negative", func(s *ServiceSet) { b(s).ShmSizeBytes = -1 }, "shmSizeBytes"},
+		{"ipc host", func(s *ServiceSet) { b(s).IPC = "host" }, `ipc: "host" must be`},
+		{"ipc private literal", func(s *ServiceSet) { b(s).IPC = "private" }, "ipc:"},
+		{"ipc empty target", func(s *ServiceSet) { s.Services[1].IPC = "service:" }, "ipc:"},
+		{"ipc self", func(s *ServiceSet) { b(s).IPC = "service:broker" }, "names the service itself"},
+		{"ipc unknown", func(s *ServiceSet) { s.Services[1].IPC = "service:camera" }, `unknown service "camera"`},
+		{"ipc chain", func(s *ServiceSet) { b(s).IPC = "service:migrate" }, "joins"},
+		{"ipc joiner shm", func(s *ServiceSet) { s.Services[1].ShmSizeBytes = 1 }, `set it on "broker"`},
 		{"stop signal lower", func(s *ServiceSet) { b(s).StopSignal = "sigint" }, "stopSignal"},
 		{"stop signal unknown", func(s *ServiceSet) { b(s).StopSignal = "SIGFOO" }, "stopSignal"},
 		{"stop signal kill", func(s *ServiceSet) { b(s).StopSignal = "SIGKILL" }, "cannot stop"},
@@ -239,6 +251,9 @@ func TestComposeFieldKeys(t *testing.T) {
 		want = append(want, k)
 	}
 	wantKeys(t, "Service compose fields", m, want...)
+	if k := cborMap(t, Service{Name: "n", IPC: "service:a"}); k[41] != "service:a" || len(k) != 2 {
+		t.Errorf("Service.IPC must be CBOR key 41: %v", k)
+	}
 	if m[18] != "1883:1883" || m[22] != "broker-1" || m[35] != "SIGINT" || m[37] != true {
 		t.Errorf("Service scalar keys moved: %v", m)
 	}
@@ -286,7 +301,7 @@ func TestComposeRoundTrip(t *testing.T) {
 	for _, k := range []string{`"args"`, `"user"`, `"groupAdd"`, `"workingDir"`, `"processDefaults"`, `"hostname"`, `"aliases"`,
 		`"extraHosts"`, `"dns"`, `"labels"`, `"restartMaxAttempts"`, `"privileged"`, `"capAdd"`, `"capDrop"`, `"devices"`,
 		`"ulimits"`, `"sysctls"`, `"shmSizeBytes"`, `"stopSignal"`, `"stopGraceSeconds"`, `"init"`, `"requires"`, `"configs"`,
-		`"configFiles"`, `"milliCpus"`, `"pidsLimit"`, `"memoryLowBytes"`, `"onUnhealthy"`, `"uid":1883`, `"gid":0`} {
+		`"ipc"`, `"configFiles"`, `"milliCpus"`, `"pidsLimit"`, `"memoryLowBytes"`, `"onUnhealthy"`, `"uid":1883`, `"gid":0`} {
 		if !strings.Contains(string(jb), k) {
 			t.Errorf("json missing %s", k)
 		}
@@ -402,7 +417,7 @@ func TestComposeZeroValuesOmitted(t *testing.T) {
 		for _, k := range []string{"args", "user", "groupAdd", "workingDir", "processDefaults", "hostname", "aliases", "extraHosts",
 			`"dns"`, "labels", "restartMaxAttempts", "privileged", "capAdd", "capDrop", `"devices"`, "ulimits", "sysctls",
 			"shmSizeBytes", "stopSignal", "stopGraceSeconds", `"init"`, "requires", `"configs"`, "configFiles", "milliCpus",
-			"pidsLimit", "memoryLowBytes", "onUnhealthy", `"mode"`, `"uid"`, `"gid"`, `"permissions"`} {
+			"pidsLimit", "memoryLowBytes", "onUnhealthy", `"ipc"`, `"mode"`, `"uid"`, `"gid"`, `"permissions"`} {
 			if strings.Contains(string(jb), k) {
 				t.Errorf("%s: zero value emits %s: %s", name, k, jb)
 			}
@@ -585,5 +600,29 @@ func TestComposeLimitsAccept(t *testing.T) {
 	stripped := s.StripConfigContent()
 	if err := stripped.Validate(); err != nil {
 		t.Fatalf("stripped: %v", err)
+	}
+}
+
+// TestServiceIPCGolden pins the wire bytes of a joiner: an agent and a
+// backend built from different trees agree on them.
+func TestServiceIPCGolden(t *testing.T) {
+	b, err := cbor.Marshal(Service{Name: "b", IPC: "service:a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := hex.EncodeToString(b), "a2016162182969736572766963653a61"; got != want {
+		t.Fatalf("cbor %s, want %s", got, want)
+	}
+}
+
+func TestIPCGroup(t *testing.T) {
+	s := ServiceSet{Services: []Service{
+		{Name: "cam"}, {Name: "ai", IPC: "service:cam"}, {Name: "solo"}, {Name: "own", IPC: IPCShareable},
+	}}
+	for _, tc := range []struct{ svc, want string }{{"cam", "cam"}, {"ai", "cam"}, {"solo", ""}, {"own", "own"}} {
+		i := slices.IndexFunc(s.Services, func(m Service) bool { return m.Name == tc.svc })
+		if got := s.IPCGroup(s.Services[i]); got != tc.want {
+			t.Errorf("IPCGroup(%s) = %q, want %q", tc.svc, got, tc.want)
+		}
 	}
 }

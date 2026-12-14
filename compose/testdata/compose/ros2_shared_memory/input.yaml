@@ -1,0 +1,19 @@
+services:
+  camera:
+    image: registry.example.test/robot/camera:1.4
+    network_mode: host
+    ipc: shareable
+    shm_size: 1g
+    restart: always
+  perception:
+    image: registry.example.test/robot/perception:1.4
+    network_mode: host
+    ipc: service:camera
+    depends_on:
+      - camera
+    restart: always
+  telemetry:
+    image: registry.example.test/robot/telemetry:1.4
+    network_mode: host
+    ipc: private
+    restart: always
