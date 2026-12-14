@@ -12,4 +12,7 @@ type ServiceInfo struct {
 	// Address is the bound address of the listener (e.g. 0.0.0.0, 127.0.0.1),
 	// empty on older firmware.
 	Address string `json:"address,omitempty" cbor:"2,keyasint,omitempty"`
+	// Service is the service of a multi-service workload that owns the
+	// listener; empty for a single-container workload and on older firmware.
+	Service string `json:"service,omitempty" cbor:"3,keyasint,omitempty"`
 }
