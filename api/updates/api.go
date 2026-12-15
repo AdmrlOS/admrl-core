@@ -126,6 +126,11 @@ type UpdateFile struct {
 	// version of it. The device uses one only when its active slot holds the
 	// exact base; otherwise, or on any failure, it downloads URL in full.
 	Deltas []FileDelta `json:"deltas,omitempty" cbor:"5,keyasint,omitempty" bson:"deltas,omitempty"`
+	// Hops are patches between two older versions of this file, each naming
+	// its output in TargetSHA256. Together with Deltas they let a device whose
+	// base is several releases old rebuild the file from a chain of patches.
+	// Agents that do not know the field ignore it.
+	Hops []FileDelta `json:"hops,omitempty" cbor:"8,keyasint,omitempty" bson:"hops,omitempty"`
 	// Kind is empty for a slot file. FileKindAuthenticode marks an org
 	// Authenticode signature: URL/SHA256 serve a DER PKCS#7 ContentInfo that
 	// the device attaches to the PE file named by Target. It is never written
@@ -152,8 +157,9 @@ const FileTargetAdmiralBoot = "admiral-boot/admiral-boot.efi"
 const ComponentMCUFirmware = "mcu-firmware"
 
 // FileDelta is a zstd --patch-from patch from BaseSHA256 to the enclosing
-// UpdateFile's SHA256. Signature is a DER CMS signature over
-// DeltaStatement(...), made by the release builder's verity signing key.
+// UpdateFile's SHA256, or to TargetSHA256 when that is set (a hop).
+// Signature is a DER CMS signature over DeltaStatement(...) for that output,
+// made by the release builder's verity signing key.
 type FileDelta struct {
 	BaseSHA256 string `json:"base_sha256" cbor:"1,keyasint" bson:"base_sha256"`
 	URL        string `json:"url" cbor:"2,keyasint" bson:"url"`
@@ -161,6 +167,9 @@ type FileDelta struct {
 	Size       int64  `json:"size" cbor:"4,keyasint" bson:"size"`
 	TargetSize int64  `json:"target_size" cbor:"5,keyasint" bson:"target_size"`
 	Signature  []byte `json:"signature" cbor:"6,keyasint" bson:"signature"`
+	// TargetSHA256 is the patch output when it is not the enclosing file:
+	// set on every hop, empty on every delta. TargetSize is that output's size.
+	TargetSHA256 string `json:"target_sha256,omitempty" cbor:"7,keyasint,omitempty" bson:"target_sha256,omitempty"`
 }
 
 // DeltaStatement is the exact byte string a FileDelta signature covers. It
@@ -212,6 +221,10 @@ type UpdateOperation struct {
 	// Releases are the signed manifests that cover this operation's content.
 	// An agent that knows the field refuses content no verified manifest lists.
 	Releases []SignedRelease `json:"releases,omitempty" cbor:"15,keyasint,omitempty"`
+
+	// Hops are UpdateFile.Hops for the binary at URL (initram only), unsigned
+	// like Deltas. Agents that do not know the field ignore it.
+	Hops []FileDelta `json:"hops,omitempty" cbor:"16,keyasint,omitempty"`
 }
 
 // BoardFile is the fixed slot path of the board-supplied device tree.
