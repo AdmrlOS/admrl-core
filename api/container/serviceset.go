@@ -310,7 +310,7 @@ type SetNetwork struct {
 type ServiceStatus struct {
 	Name        string               `json:"name" cbor:"1,keyasint,omitempty,omitzero"`
 	State       string               `json:"state,omitempty" cbor:"2,keyasint,omitempty,omitzero"` // same words as ContainerStatus.State
-	StartedAt   time.Time            `json:"startedAt,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
+	StartedAt   time.Time            `json:"startedAt,omitzero" cbor:"3,keyasint,omitempty,omitzero"`
 	Error       string               `json:"error,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
 	Image       string               `json:"image,omitempty" cbor:"5,keyasint,omitempty,omitzero"`
 	ImageDigest string               `json:"imageDigest,omitempty" cbor:"6,keyasint,omitempty,omitzero"`
@@ -324,7 +324,7 @@ type ServiceStatus struct {
 type ServiceHealth struct {
 	Status        string    `json:"status,omitempty" cbor:"1,keyasint,omitempty,omitzero"` // HealthStarting, HealthHealthy or HealthUnhealthy
 	FailingStreak int       `json:"failingStreak,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
-	CheckedAt     time.Time `json:"checkedAt,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
+	CheckedAt     time.Time `json:"checkedAt,omitzero" cbor:"3,keyasint,omitempty,omitzero"`
 	// Last is the output of the latest probe, capped at MaxHealthOutputBytes.
 	Last string `json:"last,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
 }
