@@ -73,7 +73,7 @@ type Operation struct {
 	EtaSeconds int64     `json:"etaSeconds" cbor:"10,keyasint,omitempty"`
 	StartedAt  time.Time `json:"startedAt" cbor:"11,keyasint,omitempty"`
 	UpdatedAt  time.Time `json:"updatedAt" cbor:"12,keyasint,omitempty"`
-	FinishedAt time.Time `json:"finishedAt,omitempty" cbor:"13,keyasint,omitempty"`
+	FinishedAt time.Time `json:"finishedAt,omitzero" cbor:"13,keyasint,omitempty"`
 	// Message is a short human line ("layer 3/5", "waiting for 01:00 window").
 	Message string `json:"message,omitempty" cbor:"14,keyasint,omitempty"`
 	Error   string `json:"error,omitempty" cbor:"15,keyasint,omitempty"`

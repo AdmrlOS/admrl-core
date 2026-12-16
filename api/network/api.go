@@ -27,7 +27,7 @@ type NetworkConfiguration struct {
 	// 4. Global DNS (Fallback)
 	Nameservers []string `json:"nameservers,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
 
-	UpdatedAt time.Time `json:"updatedAt,omitempty" cbor:"5,keyasint,omitempty,omitzero"`
+	UpdatedAt time.Time `json:"updatedAt,omitzero" cbor:"5,keyasint,omitempty,omitzero"`
 	Version   int       `json:"version,omitempty" cbor:"6,keyasint,omitempty,omitzero"`
 }
 

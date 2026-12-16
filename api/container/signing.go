@@ -51,6 +51,6 @@ type SignatureStatus struct {
 	Format     string    `json:"format,omitempty"     cbor:"3,keyasint,omitempty,omitzero"` // "cosign" | "notation"
 	Signer     string    `json:"signer,omitempty"     cbor:"4,keyasint,omitempty,omitzero"` // cosign key name or notation leaf subject
 	Digest     string    `json:"digest,omitempty"     cbor:"5,keyasint,omitempty,omitzero"`
-	VerifiedAt time.Time `json:"verifiedAt,omitempty" cbor:"6,keyasint,omitempty,omitzero"`
+	VerifiedAt time.Time `json:"verifiedAt,omitzero" cbor:"6,keyasint,omitempty,omitzero"`
 	Error      string    `json:"error,omitempty"      cbor:"7,keyasint,omitempty,omitzero"`
 }

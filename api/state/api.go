@@ -160,7 +160,7 @@ type LocalMode struct {
 	Fingerprint string `json:"fingerprint" cbor:"3,keyasint,omitempty"`
 	Clients     int    `json:"clients" cbor:"4,keyasint,omitempty"` // distinct holder keys seen
 	// LastApply is the last local apply: time, client fingerprint, version.
-	LastApplyAt      time.Time `json:"lastApplyAt,omitempty" cbor:"5,keyasint,omitempty"`
+	LastApplyAt      time.Time `json:"lastApplyAt,omitzero" cbor:"5,keyasint,omitempty"`
 	LastApplyClient  string    `json:"lastApplyClient,omitempty" cbor:"6,keyasint,omitempty"`
 	LastApplyVersion int       `json:"lastApplyVersion,omitempty" cbor:"7,keyasint,omitempty"`
 }
@@ -261,21 +261,21 @@ type Deadlines struct {
 	// HeartbeatIntervalMs is the check-in interval in force.
 	HeartbeatIntervalMs int64 `json:"heartbeatIntervalMs" cbor:"1,keyasint,omitempty"`
 	// NextCheckInAt is when the next heartbeat is due.
-	NextCheckInAt time.Time `json:"nextCheckInAt,omitempty" cbor:"2,keyasint,omitempty"`
+	NextCheckInAt time.Time `json:"nextCheckInAt,omitzero" cbor:"2,keyasint,omitempty"`
 	// BootCommitted is true once this boot reached the backend (an OS trial,
 	// if any, is committed at the same moment).
 	BootCommitted bool `json:"bootCommitted" cbor:"3,keyasint,omitempty"`
 	// BootBudgetExpiresAt is when the device reboots if the backend is still
 	// unreachable. Zero once committed.
-	BootBudgetExpiresAt time.Time `json:"bootBudgetExpiresAt,omitempty" cbor:"4,keyasint,omitempty"`
+	BootBudgetExpiresAt time.Time `json:"bootBudgetExpiresAt,omitzero" cbor:"4,keyasint,omitempty"`
 	// OfflineSince is when the current backend outage began. Zero when online.
-	OfflineSince time.Time `json:"offlineSince,omitempty" cbor:"5,keyasint,omitempty"`
+	OfflineSince time.Time `json:"offlineSince,omitzero" cbor:"5,keyasint,omitempty"`
 	// DeadmanAt is last backend contact + MaxOffline, set only while offline
 	// after the boot was committed.
-	DeadmanAt time.Time `json:"deadmanAt,omitempty" cbor:"6,keyasint,omitempty"`
+	DeadmanAt time.Time `json:"deadmanAt,omitzero" cbor:"6,keyasint,omitempty"`
 	// RestartAt / RestartReason: the earliest armed self-restart.
 	// RestartReason is "boot_budget" | "deadman" | "".
-	RestartAt     time.Time `json:"restartAt,omitempty" cbor:"7,keyasint,omitempty"`
+	RestartAt     time.Time `json:"restartAt,omitzero" cbor:"7,keyasint,omitempty"`
 	RestartReason string    `json:"restartReason,omitempty" cbor:"8,keyasint,omitempty"`
 	// MaxOfflineMs and BootBudgetMs are the limits in force, so the backend
 	// can project restarts while it cannot hear the device.
@@ -295,7 +295,7 @@ type System struct {
 	UptimeSeconds int64                 `json:"uptimeSeconds" cbor:"2,keyasint,omitempty"`
 	// AgentStartedAt is when this admrl-init process started; compare with
 	// UptimeSeconds to spot an agent that restarted without a reboot.
-	AgentStartedAt time.Time `json:"agentStartedAt,omitempty" cbor:"3,keyasint,omitempty"`
+	AgentStartedAt time.Time `json:"agentStartedAt,omitzero" cbor:"3,keyasint,omitempty"`
 	// DiagnosticsMode is true when the workload is inhibited for servicing.
 	DiagnosticsMode bool `json:"diagnosticsMode" cbor:"4,keyasint,omitempty"`
 	// PendingAction is the deferred lifecycle action ("reboot", "poweroff",
@@ -348,7 +348,7 @@ type Boot struct {
 	Bootloader *Bootloader             `json:"bootloader,omitempty" cbor:"8,keyasint,omitempty"`
 	SecureBoot *device.SecureBootState `json:"secureBoot,omitempty" cbor:"9,keyasint,omitempty"`
 	// BootedAt is the kernel boot time (CLOCK_REALTIME at boot).
-	BootedAt time.Time `json:"bootedAt,omitempty" cbor:"10,keyasint,omitempty"`
+	BootedAt time.Time `json:"bootedAt,omitzero" cbor:"10,keyasint,omitempty"`
 	// LastSlotRepair reports the most recent RepairSlotFromActive outcome.
 	LastSlotRepair *SlotRepair `json:"lastSlotRepair,omitempty" cbor:"11,keyasint,omitempty"`
 	// Cmdline is the kernel command line (support scope).
@@ -412,7 +412,7 @@ type BootChain struct {
 type CapsuleResult struct {
 	Variable    string    `json:"variable,omitempty" cbor:"1,keyasint,omitempty"`
 	CapsuleGUID string    `json:"capsuleGuid,omitempty" cbor:"2,keyasint,omitempty"`
-	ProcessedAt time.Time `json:"processedAt,omitempty" cbor:"3,keyasint,omitempty"`
+	ProcessedAt time.Time `json:"processedAt,omitzero" cbor:"3,keyasint,omitempty"`
 	// Status is the EFI_STATUS as 0x-prefixed hex; 0x0 is success. A string
 	// because error codes set bit 63, which BSON cannot store as an integer.
 	Status string `json:"status" cbor:"4,keyasint,omitempty"`
@@ -425,7 +425,7 @@ type CapsulePending struct {
 	FWClass       string    `json:"fwClass,omitempty" cbor:"3,keyasint,omitempty"`
 	ExpectVersion uint32    `json:"expectVersion" cbor:"4,keyasint,omitempty"`
 	ChainBefore   *uint32   `json:"chainBefore,omitempty" cbor:"5,keyasint,omitempty"`
-	StagedAt      time.Time `json:"stagedAt,omitempty" cbor:"6,keyasint,omitempty"`
+	StagedAt      time.Time `json:"stagedAt,omitzero" cbor:"6,keyasint,omitempty"`
 }
 
 // CapsuleUpdate is the verified outcome of a staged capsule.
@@ -437,7 +437,7 @@ type CapsuleUpdate struct {
 	// Result is success | failed.
 	Result     string    `json:"result" cbor:"5,keyasint,omitempty"`
 	Detail     string    `json:"detail,omitempty" cbor:"6,keyasint,omitempty"`
-	VerifiedAt time.Time `json:"verifiedAt,omitempty" cbor:"7,keyasint,omitempty"`
+	VerifiedAt time.Time `json:"verifiedAt,omitzero" cbor:"7,keyasint,omitempty"`
 }
 
 // RollbackTargets is the manual rollback availability per component.
@@ -463,7 +463,7 @@ type RollbackTarget struct {
 type Trial struct {
 	Component string    `json:"component" cbor:"1,keyasint,omitempty"`
 	Version   string    `json:"version" cbor:"2,keyasint,omitempty"`
-	ArmedAt   time.Time `json:"armedAt,omitempty" cbor:"3,keyasint,omitempty"`
+	ArmedAt   time.Time `json:"armedAt,omitzero" cbor:"3,keyasint,omitempty"`
 	Slot      string    `json:"slot,omitempty" cbor:"4,keyasint,omitempty"`
 }
 
@@ -471,7 +471,7 @@ type Trial struct {
 type FailedUpdate struct {
 	Component string    `json:"component" cbor:"1,keyasint,omitempty"`
 	Version   string    `json:"version" cbor:"2,keyasint,omitempty"`
-	FailedAt  time.Time `json:"failedAt,omitempty" cbor:"3,keyasint,omitempty"`
+	FailedAt  time.Time `json:"failedAt,omitzero" cbor:"3,keyasint,omitempty"`
 	Reason    string    `json:"reason,omitempty" cbor:"4,keyasint,omitempty"`
 }
 
@@ -509,9 +509,9 @@ type Transport struct {
 	// LatencyMs is the latest request/reply RTT to backend.api.status.
 	LatencyMs int `json:"latencyMs" cbor:"5,keyasint,omitempty"`
 	// LastBackendContact is the last successful backend round-trip.
-	LastBackendContact time.Time `json:"lastBackendContact,omitempty" cbor:"6,keyasint,omitempty"`
+	LastBackendContact time.Time `json:"lastBackendContact,omitzero" cbor:"6,keyasint,omitempty"`
 	// ConnectedAt is when the current connection came up.
-	ConnectedAt time.Time `json:"connectedAt,omitempty" cbor:"7,keyasint,omitempty"`
+	ConnectedAt time.Time `json:"connectedAt,omitzero" cbor:"7,keyasint,omitempty"`
 	// BreakGlass is true while the periodic break-glass reconnect is active.
 	BreakGlass bool `json:"breakGlass" cbor:"8,keyasint,omitempty"`
 	// JetStreamConnected reports whether telemetry publishing is live.
@@ -566,7 +566,7 @@ type WorkloadRuntime struct {
 	// ImageDigest is the resolved digest of the image in use.
 	ImageDigest string `json:"imageDigest,omitempty" cbor:"7,keyasint,omitempty"`
 	// LastExitAt is when the container last exited.
-	LastExitAt time.Time `json:"lastExitAt,omitempty" cbor:"8,keyasint,omitempty"`
+	LastExitAt time.Time `json:"lastExitAt,omitzero" cbor:"8,keyasint,omitempty"`
 	// CrunState is the raw runtime state string (created|running|stopped).
 	CrunState string `json:"crunState,omitempty" cbor:"9,keyasint,omitempty"`
 	// AssignedConfigApplied is false when the config the backend assigned is
@@ -672,7 +672,7 @@ type Condition struct {
 	Status         string    `json:"status" cbor:"2,keyasint,omitempty"`
 	Reason         string    `json:"reason,omitempty" cbor:"3,keyasint,omitempty"`
 	Message        string    `json:"message,omitempty" cbor:"4,keyasint,omitempty"`
-	LastTransition time.Time `json:"lastTransition,omitempty" cbor:"5,keyasint,omitempty"`
+	LastTransition time.Time `json:"lastTransition,omitzero" cbor:"5,keyasint,omitempty"`
 }
 
 // BootReason kinds. The journal records why the previous boot ended.
@@ -713,7 +713,7 @@ type BootReason struct {
 	// BootID remains the ended boot for backwards compatibility.
 	PreviousBootID string         `json:"previousBootId,omitempty" cbor:"10,keyasint,omitempty"`
 	CurrentBootID  string         `json:"currentBootId,omitempty" cbor:"11,keyasint,omitempty"`
-	DetectedAt     time.Time      `json:"detectedAt,omitempty" cbor:"12,keyasint,omitempty"`
+	DetectedAt     time.Time      `json:"detectedAt,omitzero" cbor:"12,keyasint,omitempty"`
 	TimeSource     string         `json:"timeSource,omitempty" cbor:"13,keyasint,omitempty"`
 	LastState      *BootLastState `json:"lastState,omitempty" cbor:"14,keyasint,omitempty"`
 	ResetEvidence  string         `json:"resetEvidence,omitempty" cbor:"15,keyasint,omitempty"`

@@ -119,7 +119,7 @@ func ValidateServiceName(name string) error {
 type ServiceSet struct {
 	ConfigurationName string    `json:"configurationName,omitempty" cbor:"1,keyasint,omitempty,omitzero"`
 	Version           int       `json:"version,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
-	UpdatedAt         time.Time `json:"updatedAt,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
+	UpdatedAt         time.Time `json:"updatedAt,omitzero" cbor:"3,keyasint,omitempty,omitzero"`
 	DesiredState      string    `json:"desiredState,omitempty" cbor:"4,keyasint,omitempty,omitzero"` // "RUNNING" (default) or "STOPPED"
 	// StageOnly pre-pulls every image and prepares resources without
 	// activating, as Configuration.StageOnly.

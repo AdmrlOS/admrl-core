@@ -6,7 +6,7 @@ import "time"
 // It is fully serialized for low-level network transfers with both JSON and CBOR tags.
 type VisitorSession struct {
 	VisitorID        string     `json:"visitor_id,omitempty" cbor:"1,keyasint,omitempty,omitzero"`
-	FirstSeen        time.Time  `json:"first_seen,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
+	FirstSeen        time.Time  `json:"first_seen,omitzero" cbor:"2,keyasint,omitempty,omitzero"`
 	LastSeen         *time.Time `json:"last_seen,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
 	SmoothedRSSI     float64    `json:"smoothed_rssi,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
 	ProximityBucket  string     `json:"proximity_bucket,omitempty" cbor:"5,keyasint,omitempty,omitzero"`

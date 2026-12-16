@@ -169,7 +169,7 @@ type TailReply struct {
 	Lines      []string  `json:"lines" cbor:"2,keyasint,omitempty"`
 	Truncated  bool      `json:"truncated" cbor:"3,keyasint,omitempty"`
 	SizeBytes  int64     `json:"sizeBytes" cbor:"4,keyasint,omitempty"`
-	ModifiedAt time.Time `json:"modifiedAt,omitempty" cbor:"5,keyasint,omitempty"`
+	ModifiedAt time.Time `json:"modifiedAt,omitzero" cbor:"5,keyasint,omitempty"`
 	Error      string    `json:"error,omitempty" cbor:"6,keyasint,omitempty"`
 }
 
