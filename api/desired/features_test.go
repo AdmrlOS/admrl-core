@@ -16,7 +16,7 @@ func TestFeatureNamesPinned(t *testing.T) {
 	want := []string{
 		"bootloader.policy", "configs", "deps.completed", "deps.healthy", "devices", "envelope", "health", "init", "ipc.share", "labels", "limits.cpu",
 		"limits.memlow", "limits.pids", "limits.shm", "limits.sysctls", "limits.ulimits", "net.dns", "net.names",
-		"process.args", "process.user", "restart.max", "security.caps", "security.privileged", "ssh.supportkeys", "stop", "systemd",
+		"process.args", "process.user", "restart.max", "security.caps", "security.privileged", "ssh.supportkeys", "stop", "systemd", "wifi",
 	}
 	if got := KnownFeatures(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("KnownFeatures:\n got %v\nwant %v", got, want)
@@ -82,6 +82,8 @@ func TestServiceFeatures(t *testing.T) {
 		{"dep completed", container.Service{DependsOn: []container.Dependency{{Service: "b", Condition: container.DependencyCompleted}}}, []string{FeatureDepsCompleted}},
 		{"configs", container.Service{Configs: []container.ConfigMount{{Source: "a", Target: "/a", UID: one(0)}}}, []string{FeatureConfigs}},
 		{"systemd", container.Service{Systemd: true}, []string{FeatureSystemd}},
+		{"wifi read", container.Service{Wifi: container.WifiRead}, []string{FeatureWifi}},
+		{"wifi config", container.Service{Wifi: container.WifiConfig}, []string{FeatureWifi}},
 		{"several sorted", container.Service{Init: true, Args: []string{"x"}, Healthcheck: &container.Healthcheck{}, Labels: map[string]string{"a": "b"},
 			DependsOn: []container.Dependency{{Service: "b", Condition: container.DependencyHealthy}, {Service: "c", Condition: container.DependencyHealthy}}},
 			[]string{FeatureDepsHealthy, FeatureHealth, FeatureInit, FeatureLabels, FeatureProcessArgs}},

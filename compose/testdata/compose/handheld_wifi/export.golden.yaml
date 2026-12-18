@@ -1,0 +1,23 @@
+# Admiral configuration handheld_wifi (00000000-0000-4000-8000-00000000c0de) version 1.
+# x-admrl keys carry Admiral-only settings; docker compose ignores them.
+name: handheld_wifi
+x-admrl:
+  version: 1
+  configuration:
+    id: 00000000-0000-4000-8000-00000000c0de
+    name: handheld_wifi
+    version: 1
+services:
+  clock:
+    image: registry.example.test/handheld/clock:1.0
+    restart: always
+  settings:
+    image: registry.example.test/handheld/settings:1.0
+    restart: always
+    x-admrl:
+      wifi: config
+  status:
+    image: registry.example.test/handheld/status:1.0
+    restart: always
+    x-admrl:
+      wifi: read

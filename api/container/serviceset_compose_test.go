@@ -626,3 +626,38 @@ func TestIPCGroup(t *testing.T) {
 		}
 	}
 }
+
+// Wifi is CBOR key 42, validated, and a host access use of its own kind.
+func TestServiceWifi(t *testing.T) {
+	if k := cborMap(t, Service{Name: "n", Wifi: WifiConfig}); k[42] != "config" || len(k) != 2 {
+		t.Errorf("Service.Wifi must be CBOR key 42: %v", k)
+	}
+	b, err := cbor.Marshal(Service{Name: "b", Wifi: WifiRead})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := hex.EncodeToString(b), "a2016162182a6472656164"; got != want {
+		t.Fatalf("cbor %s, want %s", got, want)
+	}
+	s := composeSet()
+	for _, bad := range []string{"write", "CONFIG", "all"} {
+		s.Services[0].Wifi = bad
+		if err := s.Validate(); err == nil || !strings.Contains(err.Error(), "wifi:") {
+			t.Errorf("wifi %q: %v", bad, err)
+		}
+	}
+	for _, ok := range []string{"", WifiRead, WifiConfig} {
+		s.Services[0].Wifi = ok
+		if err := s.Validate(); err != nil {
+			t.Errorf("wifi %q: %v", ok, err)
+		}
+	}
+	got := (Service{Name: "a", Wifi: WifiConfig}).HostAccess()
+	want := []HostAccessUse{{Service: "a", Kind: HostAccessWifi, Detail: "config"}}
+	if !reflect.DeepEqual(got, want) || got[0].String() != "service a: wifi config" {
+		t.Errorf("HostAccess %+v", got)
+	}
+	if u := (Service{Name: "a"}).HostAccess(); u != nil {
+		t.Errorf("no wifi, no use: %+v", u)
+	}
+}

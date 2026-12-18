@@ -165,6 +165,7 @@ func TestComposeCorpusExpectations(t *testing.T) {
 		"admrl_full":                 {},
 		"pre_admiral_systemd":        {},
 		"ros2_shared_memory":         {},
+		"handheld_wifi":              {},
 		"systemd_read_only_negative": {errors: []string{"services.root.x-admrl.systemd~writable root"}},
 	}
 	for name, want := range cases {
@@ -196,7 +197,7 @@ func TestComposeCorpusExpectations(t *testing.T) {
 				}
 				check("export warning", w, want.exportWarnings)
 			}
-			if name == "admrl_full" || name == "host_access" || name == "node_red" || name == "units" || name == "yaml11_scalars" || name == "pre_admiral_systemd" || name == "ros2_shared_memory" {
+			if name == "admrl_full" || name == "host_access" || name == "node_red" || name == "units" || name == "yaml11_scalars" || name == "pre_admiral_systemd" || name == "ros2_shared_memory" || name == "handheld_wifi" {
 				// Only the restart-default-free and fully explicit files
 				// import without any warning.
 				if len(res.Warnings) != 0 {

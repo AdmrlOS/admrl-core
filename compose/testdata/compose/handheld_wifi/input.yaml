@@ -1,0 +1,14 @@
+services:
+  settings:
+    image: registry.example.test/handheld/settings:1.0
+    restart: always
+    x-admrl:
+      wifi: config
+  status:
+    image: registry.example.test/handheld/status:1.0
+    restart: always
+    x-admrl:
+      wifi: read
+  clock:
+    image: registry.example.test/handheld/clock:1.0
+    restart: always

@@ -227,7 +227,21 @@ type Service struct {
 	// "service:<name>" joins <name>'s. The owner's ShmSizeBytes sizes the
 	// shared /dev/shm; a joiner sets none. Compose: ipc.
 	IPC string `json:"ipc,omitempty" cbor:"41,keyasint,omitempty,omitzero"`
+	// Wifi lets the service see and manage the device's Wi-Fi through the
+	// agent's workload socket: "" none, WifiRead (scan, status, saved
+	// networks) or WifiConfig (also join and forget). Gated by the fleet
+	// security policy (HostAccessWifi). Compose: x-admrl.wifi.
+	Wifi string `json:"wifi,omitempty" cbor:"42,keyasint,omitempty,omitzero"`
 }
+
+// Wifi access levels (Service.Wifi). WifiConfig includes WifiRead.
+const (
+	WifiRead   = "read"
+	WifiConfig = "config"
+)
+
+// ValidWifi reports whether w is a Service.Wifi value ("" included).
+func ValidWifi(w string) bool { return w == "" || w == WifiRead || w == WifiConfig }
 
 // IPC values (Service.IPC).
 const (
@@ -498,6 +512,9 @@ func (s ServiceSet) validateService(svc *Service, byName map[string]*Service) er
 	case "", RestartAlways, RestartOnFailure, RestartNo:
 	default:
 		return fmt.Errorf("restart: unknown value %q (always, on-failure or no)", svc.Restart)
+	}
+	if !ValidWifi(svc.Wifi) {
+		return fmt.Errorf("wifi: %q is not supported (read or config)", svc.Wifi)
 	}
 	if svc.Systemd && svc.ReadOnlyRoot {
 		return errors.New("systemd: needs a writable root (readOnlyRoot is set)")
