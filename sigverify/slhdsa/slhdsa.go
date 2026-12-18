@@ -1,5 +1,6 @@
 // Package slhdsa verifies SLH-DSA-SHA2-192s signatures (FIPS 205, pure
-// variant, empty context). It holds no key generation or signing code.
+// variant, empty context) and signs them deterministically (sign.go). It has
+// no key generation: keys come from OpenSSL 3.5+ or another FIPS 205 tool.
 //
 // Section and algorithm numbers in comments refer to FIPS 205.
 package slhdsa
@@ -42,6 +43,8 @@ const (
 	tree      = 2
 	forsTree  = 3
 	forsRoots = 4
+	wotsPRF   = 5
+	forsPRF   = 6
 )
 
 // adrs is the 22-byte compressed address ADRSc of section 11.2: layer (1),
@@ -142,9 +145,9 @@ func (s *hasher) chain(x []byte, i, steps uint32, ad *adrs, out []byte) {
 	}
 }
 
-// wotsPKFromSig is algorithm 8.
-func (s *hasher) wotsPKFromSig(sig, msg []byte, ad *adrs, out []byte) {
-	var digits [wlen]uint32
+// wotsDigits is the message-plus-checksum base-w digit string shared by
+// algorithms 7 and 8.
+func wotsDigits(msg []byte) (digits [wlen]uint32) {
 	base2b(msg, lgw, digits[:len1])
 	var csum uint32
 	for _, v := range digits[:len1] {
@@ -152,6 +155,12 @@ func (s *hasher) wotsPKFromSig(sig, msg []byte, ad *adrs, out []byte) {
 	}
 	csum <<= (8 - (len2*lgw)%8) % 8
 	base2b([]byte{byte(csum >> 8), byte(csum)}, lgw, digits[len1:])
+	return digits
+}
+
+// wotsPKFromSig is algorithm 8.
+func (s *hasher) wotsPKFromSig(sig, msg []byte, ad *adrs, out []byte) {
+	digits := wotsDigits(msg)
 	var tmp [wlen * n]byte
 	for i := range wlen {
 		ad.setChain(uint32(i))
@@ -225,6 +234,19 @@ func (s *hasher) forsPKFromSig(sig, md []byte, ad *adrs, out []byte) {
 	s.T(&pkAd, roots[:], out)
 }
 
+// splitDigest cuts H_msg's output into the FORS message digest, the
+// hypertree index and the leaf index (algorithms 20 and 21).
+func splitDigest(digest [m]byte) (md []byte, idxTree uint64, idxLeaf uint32) {
+	const mdLen = (k*a + 7) / 8       // 30
+	const treeLen = (h - h/d + 7) / 8 // 7
+	const leafLen = (h/d + 7) / 8     // 2
+	var t [8]byte
+	copy(t[8-treeLen:], digest[mdLen:mdLen+treeLen])
+	idxTree = binary.BigEndian.Uint64(t[:]) & (1<<(h-h/d) - 1)
+	idxLeaf = uint32(binary.BigEndian.Uint16(digest[mdLen+treeLen:mdLen+treeLen+leafLen])) & (1<<(h/d) - 1)
+	return digest[:mdLen:mdLen], idxTree, idxLeaf
+}
+
 // verifyInternal is algorithm 20 over the already-formatted message parts.
 func verifyInternal(pk, sig []byte, msg ...[]byte) bool {
 	if len(pk) != PublicKeySize || len(sig) != SignatureSize {
@@ -234,16 +256,7 @@ func verifyInternal(pk, sig []byte, msg ...[]byte) bool {
 	r := sig[:n]
 	sigFors := sig[n : n+forsSigSize]
 	sigHT := sig[n+forsSigSize:]
-	digest := hmsg(r, seed, root, msg...)
-	const mdLen = (k*a + 7) / 8       // 30
-	const treeLen = (h - h/d + 7) / 8 // 7
-	const leafLen = (h/d + 7) / 8     // 2
-	md := digest[:mdLen]
-	var t [8]byte
-	copy(t[8-treeLen:], digest[mdLen:mdLen+treeLen])
-	idxTree := binary.BigEndian.Uint64(t[:]) & (1<<(h-h/d) - 1)
-	idxLeaf := uint32(binary.BigEndian.Uint16(digest[mdLen+treeLen:mdLen+treeLen+leafLen])) & (1<<(h/d) - 1)
-
+	md, idxTree, idxLeaf := splitDigest(hmsg(r, seed, root, msg...))
 	s := newHasher(seed)
 	var ad adrs
 	ad.setTree(idxTree)
