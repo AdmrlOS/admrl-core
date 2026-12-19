@@ -17,6 +17,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"runtime"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"syscall"
@@ -37,9 +39,20 @@ type Limits struct {
 }
 
 // CompileLimits are the contract's compile limits (CPU 30 s, AS 1 GiB, file
-// size 64 MiB, nproc). RLIMIT_NPROC counts every thread of the uid, the
-// caller's own Go threads included, so 128 bounds a fork bomb with headroom.
-var CompileLimits = Limits{CPUSeconds: 30, ASBytes: 1 << 30, FSizeBytes: 64 << 20, NProc: 128, Wall: 60 * time.Second}
+// size 64 MiB, nproc 1024).
+//
+// RLIMIT_NPROC is not a per-tool count: the kernel compares it with every
+// thread of the uid, whoever started it (the caller's own Go threads, the
+// other sandbox on the node, a CI runner's parallel test binaries), so the
+// tool tree gets whatever the others leave. The budget is the tool tree (python,
+// cpp, dtc and what they fork, 16 at most), the sandbox child (about 10
+// threads), the caller's own Go threads (100 at most for an idle HTTP server)
+// and the rest for the uid's other tenants. At 128 about 120 other tasks of
+// the uid (a CI runner's parallel test binaries) made the tool's fork fail
+// with EAGAIN in the middle of a compile. 1024 still stops a fork bomb: it
+// can hold 1024 tasks for at most Wall, and on the VM the unit's TasksMax=512
+// binds first.
+var CompileLimits = Limits{CPUSeconds: 30, ASBytes: 1 << 30, FSizeBytes: 64 << 20, NProc: 1024, Wall: 60 * time.Second}
 
 // OutputLimit is the default stdout bound and the stderr bound of Run.
 const OutputLimit = 64 << 10
@@ -128,6 +141,7 @@ func SandboxMain(args []string) {
 		}
 		v[i] = n
 	}
+	quiesce()
 	if err := applyRlimits(v[0], v[1], v[2], v[3]); err != nil {
 		fmt.Fprintln(os.Stderr, "sandbox:", err)
 		os.Exit(126)
@@ -137,6 +151,20 @@ func SandboxMain(args []string) {
 		fmt.Fprintln(os.Stderr, "sandbox: exec:", err)
 		os.Exit(127)
 	}
+}
+
+// quiesce runs before the limits go on. From the first setrlimit to the exec
+// the child is a Go process under RLIMIT_AS and RLIMIT_NPROC (NPROC counts
+// every thread of the uid, not only this one's), and the runtime must not need
+// a new thread or a new heap arena in that window: a collector cycle or a
+// background worker would, and "failed to create new OS thread" or "out of
+// memory" would end the child with a runtime dump instead of the tool's
+// output. One P, no collector and the main goroutine pinned to its thread
+// leave only the setrlimit and exec system calls, both raw.
+func quiesce() {
+	runtime.GOMAXPROCS(1)
+	debug.SetGCPercent(-1)
+	runtime.LockOSThread()
 }
 
 func setRlimit(resource int, n uint64) error {
@@ -152,15 +180,27 @@ func RequireNonRoot() error {
 	return nil
 }
 
+// ToolMessage keeps at most toolMessageBytes of stderr: the head (the line
+// that says why a tool died, such as a Go runtime's "failed to create new OS
+// thread" or a Python traceback's first frame) and the tail (its last line,
+// the error), with toolMessageGap between them when the middle is dropped.
+const (
+	toolMessageHead  = 500
+	toolMessageGap   = "\n...\n"
+	toolMessageBytes = 2000
+	toolMessageTail  = toolMessageBytes - toolMessageHead - len(toolMessageGap)
+)
+
 // ToolMessage is a failed run's message for a report: the time limit, else
-// the end of stderr (valid UTF-8), else the exit status.
+// the start and the end of stderr (valid UTF-8, at most toolMessageBytes),
+// else the exit status.
 func ToolMessage(r Result) string {
 	if r.TimedOut {
 		return "time limit exceeded"
 	}
 	msg := strings.TrimSpace(string(r.Stderr))
-	if len(msg) > 2000 {
-		msg = msg[len(msg)-2000:]
+	if len(msg) > toolMessageBytes {
+		msg = msg[:toolMessageHead] + toolMessageGap + msg[len(msg)-toolMessageTail:]
 	}
 	if !utf8.ValidString(msg) {
 		msg = strings.ToValidUTF8(msg, "?")

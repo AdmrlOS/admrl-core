@@ -30,7 +30,7 @@ func TestRunAppliesRlimits(t *testing.T) {
 	for _, want := range []string{
 		"Max cpu time              30                   30",
 		"Max file size             67108864             67108864",
-		"Max processes             128                  128",
+		"Max processes             1024                 1024",
 		"Max address space         1073741824           1073741824",
 		"Max core file size        0                    0",
 	} {

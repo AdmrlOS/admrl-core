@@ -52,6 +52,12 @@ func TestToolMessage(t *testing.T) {
 	if got := ToolMessage(Result{Stderr: []byte(long)}); len(got) != 2000 || !strings.HasSuffix(got, "END") {
 		t.Errorf("%d %q", len(got), got[len(got)-5:])
 	}
+	// A Go runtime dump says why it died on its first line: the message keeps the start as well as the end.
+	const why = "runtime: failed to create new OS thread (have 2 already; errno=11)"
+	dump := why + "\n" + strings.Repeat("goroutine 1 [running]:\n", 200) + "last"
+	if got := ToolMessage(Result{Stderr: []byte(dump)}); len(got) > 2000 || !strings.HasPrefix(got, why) || !strings.HasSuffix(got, "last") {
+		t.Errorf("%d bytes, start %q", len(got), got[:min(len(got), 80)])
+	}
 	if got := ToolMessage(Result{Stderr: []byte("a\xffb")}); !utf8.ValidString(got) || got != "a?b" {
 		t.Errorf("%q", got)
 	}
