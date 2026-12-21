@@ -325,6 +325,35 @@ type Mount struct {
 	Options     []string `json:"options,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
 }
 
+// GPU runtime choices (Options.GPURuntime and Service.GPURuntime).
+// Empty means GPURuntimeAdmiral at configuration level and inherit at service level.
+const (
+	GPURuntimeAdmiral = "admrl"
+	GPURuntimeCUDA    = "cuda"
+)
+
+// ValidGPURuntime reports whether r is a valid GPURuntime value ("" included).
+func ValidGPURuntime(r string) bool {
+	return r == "" || r == GPURuntimeAdmiral || r == GPURuntimeCUDA
+}
+
+// EffectiveGPURuntime resolves the effective GPU runtime for a service given
+// its per-service override and configuration-level default. Returns
+// GPURuntimeCUDA only when the resolved setting is GPURuntimeCUDA, else
+// GPURuntimeAdmiral (default on).
+func EffectiveGPURuntime(serviceRuntime, optionsRuntime string) string {
+	if serviceRuntime != "" {
+		if serviceRuntime == GPURuntimeCUDA {
+			return GPURuntimeCUDA
+		}
+		return GPURuntimeAdmiral
+	}
+	if optionsRuntime == GPURuntimeCUDA {
+		return GPURuntimeCUDA
+	}
+	return GPURuntimeAdmiral
+}
+
 // Options defines container runtime options
 type Options struct {
 	// If true, the workloads manages the screen/inputs.
@@ -341,6 +370,9 @@ type Options struct {
 	AutoUpdate           *AutoUpdateConfig    `json:"autoUpdate,omitempty" cbor:"10,keyasint,omitempty,omitzero"`
 	ExposeDBus           bool                 `json:"exposeDBus,omitempty" cbor:"11,keyasint,omitempty,omitzero"`
 	DisableHostBluetooth bool                 `json:"disableHostBluetooth,omitempty" cbor:"12,keyasint,omitempty,omitzero"`
+	// GPURuntime selects the GPU userspace runtime for services that do not
+	// override it: "" or GPURuntimeAdmiral ("admrl", default) or GPURuntimeCUDA ("cuda").
+	GPURuntime string `json:"gpuRuntime,omitempty" cbor:"13,keyasint,omitempty,omitzero"`
 }
 
 // AutoUpdateConfig defines cron-based image update schedules
