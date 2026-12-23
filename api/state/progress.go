@@ -42,6 +42,10 @@ const (
 	OpRebootPending   = "reboot_pending"
 	OpSlotRepair      = "slot_repair"
 	OpScrub           = "scrub"
+	// OpUpdate is one component of an update ("rootfs 1.4.2") the device gave
+	// up on: always PhaseFailed with the cause in Error. A failure the device
+	// tries again by itself shows only on its download or install operation.
+	OpUpdate = "update"
 )
 
 // Operation phases.
