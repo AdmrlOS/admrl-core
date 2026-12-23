@@ -661,3 +661,17 @@ func TestServiceWifi(t *testing.T) {
 		t.Errorf("no wifi, no use: %+v", u)
 	}
 }
+
+// UpdateHold is CBOR key 44 and no host access use: it opens nothing of the
+// host, so the fleet's host-access policy does not gate it.
+func TestServiceUpdateHold(t *testing.T) {
+	if k := cborMap(t, Service{Name: "n", UpdateHold: true}); k[44] != true || len(k) != 2 {
+		t.Errorf("Service.UpdateHold must be CBOR key 44: %v", k)
+	}
+	if k := cborMap(t, Service{Name: "n"}); len(k) != 1 {
+		t.Errorf("an unset UpdateHold must not be encoded: %v", k)
+	}
+	if u := (Service{Name: "n", UpdateHold: true}).HostAccess(); u != nil {
+		t.Errorf("host access %+v", u)
+	}
+}

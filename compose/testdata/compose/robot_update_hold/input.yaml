@@ -1,0 +1,9 @@
+services:
+  nav:
+    image: registry.example.test/robot/nav:1.0
+    restart: always
+    x-admrl:
+      updateHold: true
+  telemetry:
+    image: registry.example.test/robot/telemetry:1.0
+    restart: always

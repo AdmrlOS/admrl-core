@@ -1,0 +1,18 @@
+# Admiral configuration robot_update_hold (00000000-0000-4000-8000-00000000c0de) version 1.
+# x-admrl keys carry Admiral-only settings; docker compose ignores them.
+name: robot_update_hold
+x-admrl:
+  version: 1
+  configuration:
+    id: 00000000-0000-4000-8000-00000000c0de
+    name: robot_update_hold
+    version: 1
+services:
+  nav:
+    image: registry.example.test/robot/nav:1.0
+    restart: always
+    x-admrl:
+      updateHold: true
+  telemetry:
+    image: registry.example.test/robot/telemetry:1.0
+    restart: always
