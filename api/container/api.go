@@ -105,6 +105,10 @@ type ContainerCommand struct {
 	// Service targets one service of a multi-service set. Empty means the
 	// whole set (and the only container of a single-service workload).
 	Service string `json:"service,omitempty" cbor:"2,keyasint,omitempty,omitzero"`
+
+	// Force runs a STOP, RESTART, RECREATE or DELETE although a service holds
+	// updates (Service.UpdateHold). Agents without the hold ignore it.
+	Force bool `json:"force,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
 }
 
 // ContainerStatus provides detailed runtime information about a container.
@@ -167,6 +171,11 @@ type CommandResult struct {
 	Action  string `json:"action" cbor:"1,keyasint,omitempty,omitzero"`
 	Success bool   `json:"success" cbor:"2,keyasint,omitempty,omitzero"`
 	Error   string `json:"error,omitempty" cbor:"3,keyasint,omitempty,omitzero"`
+
+	// Reason is device.ReasonWorkloadHold when the command was refused because
+	// a service holds updates; Error then names the service and what it said it
+	// is doing. Empty for every other failure.
+	Reason string `json:"reason,omitempty" cbor:"4,keyasint,omitempty,omitzero"`
 }
 
 // WorkloadReport combines the current runtime status, the design-time configuration of the workload,
