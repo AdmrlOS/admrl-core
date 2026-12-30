@@ -63,6 +63,9 @@ type DiskHealth struct {
 const (
 	IntegrityOK     = "ok"
 	IntegrityFailed = "failed"
+	// IntegrityUnknown: the blocks could not be checked (no manifest, tool or
+	// image); Error says why.
+	IntegrityUnknown = "unknown"
 )
 
 // Integrity is the last background scrub result per target. A nil target has

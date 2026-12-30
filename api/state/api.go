@@ -671,6 +671,15 @@ const (
 	ConditionServicesHealthy      = "ServicesHealthy" // no supervised service is flapping, unstable, restarting or unsupervised
 	ConditionIntegrityOK          = "IntegrityOK"     // last scrub of every target passed (Unknown before the first pass)
 	ConditionCertsValid           = "CertsValid"      // no reported certificate is expired or about to expire
+	// ConditionWorkloadConfined is True while every running container that
+	// should carry the AppArmor workload profile does (reason Reporting or
+	// Enforcing). False: NotSupported, LoadFailed or RestartPending. Absent
+	// while security.workloadConfinement is off.
+	ConditionWorkloadConfined = "WorkloadConfined"
+	// ConditionBootSecurityChanged is True for the boot that found Secure Boot,
+	// its keys or the firmware version different from the boot before (reason
+	// Expected when the agent made the change itself, else Unexpected).
+	ConditionBootSecurityChanged = "BootSecurityChanged"
 
 	// Backend-added.
 	ConditionOnline = "Online"

@@ -87,6 +87,38 @@ type DevicePolicy struct {
 	// from the fleet's bootloader setting; not user-editable through the
 	// policy API. Sent only to agents with FeatureBootloaderPolicy.
 	Bootloader *BootloaderPolicy `json:"bootloader,omitempty" yaml:"bootloader,omitempty" cbor:"9,keyasint,omitempty"`
+	// Security holds what the device allows its workloads, its local console
+	// and its updates to do.
+	Security *SecurityPolicy `json:"security,omitempty" yaml:"security,omitempty" cbor:"10,keyasint,omitempty"`
+}
+
+// SecurityPolicy.WorkloadConfinement values.
+const (
+	ConfinementOff     = "off"
+	ConfinementReport  = "report"
+	ConfinementEnforce = "enforce"
+)
+
+// SecurityPolicy: device-side limits. Every field is optional and an unset
+// field keeps what the agent does by default.
+type SecurityPolicy struct {
+	// WorkloadConfinement keeps workloads away from boot firmware, EFI
+	// variables and host kernel hooks. ConfinementReport only logs what
+	// ConfinementEnforce would refuse. A change of mode reaches running
+	// containers at once; one started while confinement was off is confined from
+	// its next start. Empty (default): the agent's compiled default. Privileged
+	// services are never confined.
+	WorkloadConfinement string `json:"workloadConfinement,omitempty" yaml:"workloadConfinement,omitempty" cbor:"1,keyasint,omitempty"`
+	// ConsoleShell allows the root shell of the local console. Default true.
+	ConsoleShell *bool `json:"consoleShell,omitempty" yaml:"consoleShell,omitempty" cbor:"2,keyasint,omitempty"`
+	// RefuseOlderOS refuses an OS release older than the running one, forced
+	// updates included. A rollback to the installed previous slot stays
+	// possible. Default false.
+	RefuseOlderOS *bool `json:"refuseOlderOS,omitempty" yaml:"refuseOlderOS,omitempty" cbor:"3,keyasint,omitempty"`
+}
+
+func validConfinement(v string) bool {
+	return v == "" || v == ConfinementOff || v == ConfinementReport || v == ConfinementEnforce
 }
 
 // BootloaderPolicy.Kind values.
@@ -531,6 +563,9 @@ func (p *DevicePolicy) Validate() []PolicyIssue {
 	if i := p.Identity; i != nil && i.Rekey != "" && i.Rekey != IdentityRekeyMLDSA87 {
 		out = append(out, PolicyIssue{"identity.rekey", fmt.Sprintf("must be empty or %q", IdentityRekeyMLDSA87)})
 	}
+	if s := p.Security; s != nil && !validConfinement(s.WorkloadConfinement) {
+		out = append(out, PolicyIssue{"security.workloadConfinement", fmt.Sprintf("must be empty or one of %q, %q, %q", ConfinementOff, ConfinementReport, ConfinementEnforce)})
+	}
 	if b := p.Bootloader; b != nil && !b.valid() {
 		out = append(out, PolicyIssue{"bootloader", fmt.Sprintf("kind must be empty, %q or %q; finalize only with %q", BootloaderGRUB, BootloaderAdmiralBoot, BootloaderAdmiralBoot)})
 	}
@@ -547,7 +582,8 @@ func (p *DevicePolicy) IsZero() bool {
 		(p.EdgeWire == nil || *p.EdgeWire == EdgeWirePolicy{}) &&
 		(p.Network == nil || p.Network.IgnoreTLSProxyOnly == nil && p.Network.HubPQ == "") &&
 		(p.Identity == nil || p.Identity.Rekey == "") &&
-		(p.Bootloader == nil || *p.Bootloader == BootloaderPolicy{})
+		(p.Bootloader == nil || *p.Bootloader == BootloaderPolicy{}) &&
+		(p.Security == nil || *p.Security == SecurityPolicy{})
 }
 
 func (c *ConnectivityPolicy) isZero() bool {
@@ -679,6 +715,22 @@ func Resolve(layers ...*DevicePolicy) *DevicePolicy {
 		if i := l.Identity; i != nil && i.Rekey != "" {
 			out.Identity = &IdentityPolicy{Rekey: i.Rekey}
 		}
+		if s := l.Security; s != nil && *s != (SecurityPolicy{}) {
+			if out.Security == nil {
+				out.Security = &SecurityPolicy{}
+			}
+			if s.WorkloadConfinement != "" {
+				out.Security.WorkloadConfinement = s.WorkloadConfinement
+			}
+			if s.ConsoleShell != nil {
+				v := *s.ConsoleShell
+				out.Security.ConsoleShell = &v
+			}
+			if s.RefuseOlderOS != nil {
+				v := *s.RefuseOlderOS
+				out.Security.RefuseOlderOS = &v
+			}
+		}
 		if b := l.Bootloader; b != nil && b.Kind != "" {
 			out.Bootloader = &BootloaderPolicy{Kind: b.Kind, Finalize: b.Finalize}
 		}
@@ -755,6 +807,13 @@ type Effective struct {
 
 	// IdentityRekey: see IdentityPolicy. Empty when unset or invalid.
 	IdentityRekey string
+
+	// WorkloadConfinement: see SecurityPolicy. Empty when unset or invalid.
+	WorkloadConfinement string
+	// ConsoleShell: see SecurityPolicy. True when unset.
+	ConsoleShell bool
+	// RefuseOlderOS: see SecurityPolicy. False when unset.
+	RefuseOlderOS bool
 
 	// Bootloader, BootloaderFinalize: see BootloaderPolicy. Empty and false
 	// when unset or invalid.
@@ -934,6 +993,17 @@ func EffectiveOf(p *DevicePolicy) Effective {
 			e.Clamped = append(e.Clamped, "identity.rekey")
 		}
 	}
+	e.ConsoleShell = true
+	if p != nil && p.Security != nil {
+		sec := p.Security
+		if validConfinement(sec.WorkloadConfinement) {
+			e.WorkloadConfinement = sec.WorkloadConfinement
+		} else {
+			e.Clamped = append(e.Clamped, "security.workloadConfinement")
+		}
+		e.ConsoleShell = sec.ConsoleShell == nil || *sec.ConsoleShell
+		e.RefuseOlderOS = sec.RefuseOlderOS != nil && *sec.RefuseOlderOS
+	}
 	if p != nil && p.Bootloader != nil && *p.Bootloader != (BootloaderPolicy{}) {
 		if p.Bootloader.valid() {
 			e.Bootloader, e.BootloaderFinalize = p.Bootloader.Kind, p.Bootloader.Finalize
@@ -1040,6 +1110,11 @@ func (e Effective) Policy() *DevicePolicy {
 		Network:    &NetworkPolicy{IgnoreTLSProxyOnly: &e.IgnoreTLSProxyOnly, HubPQ: e.HubPQ},
 		Identity:   id,
 		Bootloader: bl,
+		Security: &SecurityPolicy{
+			WorkloadConfinement: e.WorkloadConfinement,
+			ConsoleShell:        &e.ConsoleShell,
+			RefuseOlderOS:       &e.RefuseOlderOS,
+		},
 	}
 }
 

@@ -42,6 +42,7 @@ const (
 	FeatureUpdateHold         = "update.hold"         // UpdateHold (workload agent socket)
 	FeatureEnvelope           = "envelope"            // verifies signed envelopes, api/envelope (not a service feature)
 	FeatureBootloaderPolicy   = "bootloader.policy"   // DevicePolicy.Bootloader (not a service feature)
+	FeatureSecurityPolicy     = "security.policy"     // DevicePolicy.Security (not a service feature)
 )
 
 // FeatureNamePattern is the grammar of a feature name.
@@ -56,7 +57,7 @@ func KnownFeatures() []string {
 		FeatureBootloaderPolicy, FeatureConfigs, FeatureDepsCompleted, FeatureDepsHealthy, FeatureDevices, FeatureEnvelope, FeatureHealth,
 		FeatureInit, FeatureIPCShare, FeatureLabels, FeatureLimitsCPU, FeatureLimitsMemLow, FeatureLimitsPids,
 		FeatureLimitsShm, FeatureLimitsSysctls, FeatureLimitsUlimits, FeatureNetDNS, FeatureNetNames,
-		FeatureProcessArgs, FeatureProcessUser, FeatureRestartMax, FeatureSecurityCaps,
+		FeatureProcessArgs, FeatureProcessUser, FeatureRestartMax, FeatureSecurityCaps, FeatureSecurityPolicy,
 		FeatureSecurityPrivileged, FeatureSSHSupportKeys, FeatureStop, FeatureSystemd, FeatureUpdateHold, FeatureWifi,
 	}
 }

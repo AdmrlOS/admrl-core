@@ -16,7 +16,7 @@ func TestFeatureNamesPinned(t *testing.T) {
 	want := []string{
 		"bootloader.policy", "configs", "deps.completed", "deps.healthy", "devices", "envelope", "health", "init", "ipc.share", "labels", "limits.cpu",
 		"limits.memlow", "limits.pids", "limits.shm", "limits.sysctls", "limits.ulimits", "net.dns", "net.names",
-		"process.args", "process.user", "restart.max", "security.caps", "security.privileged", "ssh.supportkeys", "stop", "systemd", "update.hold", "wifi",
+		"process.args", "process.user", "restart.max", "security.caps", "security.policy", "security.privileged", "ssh.supportkeys", "stop", "systemd", "update.hold", "wifi",
 	}
 	if got := KnownFeatures(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("KnownFeatures:\n got %v\nwant %v", got, want)
@@ -103,6 +103,7 @@ func TestServiceFeatures(t *testing.T) {
 	covered[FeatureSSHSupportKeys] = true   // an agent capability, not a service field
 	covered[FeatureEnvelope] = true         // an agent capability, not a service field
 	covered[FeatureBootloaderPolicy] = true // an agent capability, not a service field
+	covered[FeatureSecurityPolicy] = true   // an agent capability, not a service field
 	for _, f := range KnownFeatures() {
 		if !covered[f] {
 			t.Errorf("feature %q is never derived", f)

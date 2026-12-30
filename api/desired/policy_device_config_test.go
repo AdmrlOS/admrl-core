@@ -112,6 +112,10 @@ func TestPolicyEveryFieldPopulated(t *testing.T) {
 			if path == "Policy.Network.HubPQ" {
 				return
 			}
+			// security.workloadConfinement: likewise.
+			if path == "Policy.Security.WorkloadConfinement" {
+				return
+			}
 			if v.String() == "" {
 				t.Errorf("%s is empty", path)
 			}
