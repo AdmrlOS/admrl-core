@@ -1,0 +1,1 @@
+# Vulnerabilities in called code on 2026-12-30. A new one fails CI; remove a line once its module is updated.
