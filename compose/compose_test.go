@@ -464,8 +464,28 @@ services:
 	if web.Restart != "no" || web.Environment["MODE"] != "prod" || web.Healthcheck != nil || res.Spec.Services["job"].Healthcheck != nil {
 		t.Fatalf("%+v", res.Spec)
 	}
-	if !hasIssue(res.Warnings, "services.job.env_file") || !hasIssue(res.Warnings, "services.web.security_opt[0]") {
+	if !hasIssue(res.Warnings, "services.job.env_file") || hasIssue(res.Warnings, "services.web.security_opt[0]") {
 		t.Fatalf("warnings: %+v", res.Warnings)
+	}
+}
+
+// The option used to be accepted and dropped with a note that it was always on,
+// which it was not.
+func TestComposeNoNewPrivileges(t *testing.T) {
+	for opt, want := range map[string]bool{
+		"no-new-privileges": true, "no-new-privileges:true": true, "no-new-privileges=true": true, "no-new-privileges:false": false,
+	} {
+		res := ComposeToSpec([]byte("services:\n  web:\n    image: x.example.test/web:1\n    security_opt: [\"" + opt + "\"]\n"))
+		if !res.OK() || res.Spec.Services["web"].NoNewPrivileges != want {
+			t.Fatalf("%s: %+v", opt, res)
+		}
+		out, _, err := SpecToCompose(res.Spec, ComposeExportMeta{})
+		if err != nil || bytes.Contains(out, []byte("no-new-privileges:true")) != want {
+			t.Fatalf("%s: export %v\n%s", opt, err, out)
+		}
+	}
+	if ComposeToSpec([]byte("services:\n  web:\n    image: x.example.test/web:1\n    security_opt: [\"seccomp:unconfined\"]\n")).OK() {
+		t.Fatal("another security_opt was accepted")
 	}
 }
 

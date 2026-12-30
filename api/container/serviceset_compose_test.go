@@ -662,6 +662,17 @@ func TestServiceWifi(t *testing.T) {
 	}
 }
 
+// NoNewPrivileges is CBOR key 45 and only takes rights away, so no fleet
+// policy gates it.
+func TestServiceNoNewPrivileges(t *testing.T) {
+	if k := cborMap(t, Service{Name: "n", NoNewPrivileges: true}); k[45] != true || len(k) != 2 {
+		t.Errorf("Service.NoNewPrivileges must be CBOR key 45: %v", k)
+	}
+	if u := (Service{Name: "n", NoNewPrivileges: true}).HostAccess(); u != nil {
+		t.Errorf("host access %+v", u)
+	}
+}
+
 // UpdateHold is CBOR key 44 and no host access use: it opens nothing of the
 // host, so the fleet's host-access policy does not gate it.
 func TestServiceUpdateHold(t *testing.T) {
