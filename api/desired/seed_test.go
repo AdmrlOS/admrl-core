@@ -24,6 +24,9 @@ func TestTelemetryTiers(t *testing.T) {
 		{&DevicePolicy{Telemetry: &TelemetryPolicy{Usage: bp(false)}}, false, true, false},
 		{&DevicePolicy{Telemetry: &TelemetryPolicy{MetricsAndLogs: bp(false), Usage: bp(false)}}, true, true, true},
 		{&DevicePolicy{Telemetry: &TelemetryPolicy{MetricsAndLogs: bp(true)}}, false, true, true},
+		{&DevicePolicy{Telemetry: &TelemetryPolicy{SendMetricsAndLogs: bp(false)}}, true, false, true},
+		{&DevicePolicy{Telemetry: &TelemetryPolicy{SendMetricsAndLogs: bp(false)}}, false, true, true},
+		{&DevicePolicy{Telemetry: &TelemetryPolicy{SendMetricsAndLogs: bp(true)}}, true, true, true},
 	}
 	for i, c := range cases {
 		m, u := EffectiveOf(c.pol).TelemetryTiers(c.org)
@@ -123,5 +126,24 @@ func TestParseSeed(t *testing.T) {
 	}
 	if got := ImagesOf(seedOK().Bundle.Services); len(got) != 1 || got[0] != "nginx:1" {
 		t.Fatalf("ImagesOf: %v", got)
+	}
+}
+
+func TestSendMetricsAndLogsOnTheWire(t *testing.T) {
+	// Agents in the field know key 8 or skip it: the bytes cannot change.
+	b, err := cbor.Marshal(TelemetryPolicy{SendMetricsAndLogs: bp(false)})
+	if err != nil || string(b) != "\xa1\x08\xf4" {
+		t.Fatalf("%x %v", b, err)
+	}
+	fleet := &DevicePolicy{Telemetry: &TelemetryPolicy{SendMetricsAndLogs: bp(false)}}
+	device := &DevicePolicy{Telemetry: &TelemetryPolicy{SendMetricsAndLogs: bp(true)}}
+	if m, _ := EffectiveOf(Resolve(fleet, device)).TelemetryTiers(true); !m {
+		t.Error("the device's own setting does not win over its fleet's")
+	}
+	if off := EffectiveOf(fleet).Policy().Telemetry.SendMetricsAndLogs; off == nil || *off {
+		t.Error("the rendered policy hides that metrics and logs are off")
+	}
+	if DefaultDevicePolicy().Telemetry.SendMetricsAndLogs != nil {
+		t.Error("the rendered policy of every other device changed")
 	}
 }

@@ -298,11 +298,18 @@ type TelemetryPolicy struct {
 	// MetricsAndLogs switches the metrics, logs and custom-metrics senders
 	// (tier "telemetry"). Nil or true is on; only false turns them off.
 	// Honoured only on a device without an organisation (standalone media,
-	// see EffectiveOf); a claimed device always sends.
+	// see EffectiveOf); a claimed device follows SendMetricsAndLogs.
 	MetricsAndLogs *bool `json:"metricsAndLogs,omitempty" yaml:"metricsAndLogs,omitempty" cbor:"6,keyasint,omitempty"`
 	// Usage switches the events, specifications and state senders (tier
 	// "usage"). Nil or true is on; same organisation rule as MetricsAndLogs.
 	Usage *bool `json:"usage,omitempty" yaml:"usage,omitempty" cbor:"7,keyasint,omitempty"`
+	// SendMetricsAndLogs is the same switch as MetricsAndLogs for a device
+	// that belongs to an organisation: only false stops the metrics, logs and
+	// custom-metrics senders. It is a field of its own so that a device that
+	// was switched off before it was claimed is not silent afterwards. Agents
+	// that do not know it send. Usage cannot be stopped there: the cloud needs
+	// the device's state to manage it.
+	SendMetricsAndLogs *bool `json:"sendMetricsAndLogs,omitempty" yaml:"sendMetricsAndLogs,omitempty" cbor:"8,keyasint,omitempty"`
 }
 
 // MaintenancePolicy: background housekeeping schedules.
@@ -671,6 +678,7 @@ func Resolve(layers ...*DevicePolicy) *DevicePolicy {
 			pickI(&o.OfflineBufferFiles, t.OfflineBufferFiles)
 			pickB(&o.MetricsAndLogs, t.MetricsAndLogs)
 			pickB(&o.Usage, t.Usage)
+			pickB(&o.SendMetricsAndLogs, t.SendMetricsAndLogs)
 		}
 		if m := l.Maintenance; m != nil {
 			o := out.Maintenance
@@ -781,8 +789,9 @@ type Effective struct {
 	OfflineBufferFiles                                                  int
 	// MetricsAndLogsOff / UsageOff: the telemetry tiers the policy asks to
 	// stop. The agent applies them only while it has no organisation
-	// (TelemetryTiers); a claimed device sends regardless.
-	MetricsAndLogsOff, UsageOff bool
+	// (TelemetryTiers). ClaimedMetricsAndLogsOff is the switch of a device
+	// that has one.
+	MetricsAndLogsOff, UsageOff, ClaimedMetricsAndLogsOff bool
 
 	UpdateCheckInterval, IntegrityScrubInterval, FilesystemScrubInterval time.Duration
 	TrimInterval, VolumeBackupInterval, RetentionRecentEvery             time.Duration
@@ -963,6 +972,7 @@ func EffectiveOf(p *DevicePolicy) Effective {
 	e.OfflineBufferFiles = e.num(t.OfflineBufferFiles, LimitOfflineBufferFiles)
 	e.MetricsAndLogsOff = t.MetricsAndLogs != nil && !*t.MetricsAndLogs
 	e.UsageOff = t.Usage != nil && !*t.Usage
+	e.ClaimedMetricsAndLogsOff = t.SendMetricsAndLogs != nil && !*t.SendMetricsAndLogs
 
 	e.UpdateCheckInterval = e.dur(m.UpdateCheckInterval, LimitUpdateCheckInterval)
 	e.IntegrityScrubInterval = e.dur(m.IntegrityScrubInterval, LimitIntegrityScrubInterval)
@@ -1053,6 +1063,12 @@ func (e Effective) Policy() *DevicePolicy {
 	if e.Bootloader != "" {
 		bl = &BootloaderPolicy{Kind: e.Bootloader, Finalize: e.BootloaderFinalize}
 	}
+	// Only written when it is off: the rendered policy of every other device
+	// stays as it was.
+	var sendMetricsAndLogs *bool
+	if e.ClaimedMetricsAndLogsOff {
+		sendMetricsAndLogs = new(bool)
+	}
 	return &DevicePolicy{
 		Health: &HealthPolicy{
 			BootConnectivityBudget: DurationOf(e.BootConnectivityBudget),
@@ -1082,6 +1098,7 @@ func (e Effective) Policy() *DevicePolicy {
 			EventsInterval:       DurationOf(e.EventsInterval),
 			StateRecheckInterval: DurationOf(e.StateRecheckInterval),
 			OfflineBufferFiles:   i(e.OfflineBufferFiles),
+			SendMetricsAndLogs:   sendMetricsAndLogs,
 		},
 		Maintenance: &MaintenancePolicy{
 			UpdateCheckInterval:     DurationOf(e.UpdateCheckInterval),
@@ -1121,13 +1138,14 @@ func (e Effective) Policy() *DevicePolicy {
 // DefaultDevicePolicy is the built-in policy, fully populated.
 func DefaultDevicePolicy() *DevicePolicy { return EffectiveOf(nil).Policy() }
 
-// TelemetryTiers reports which telemetry tiers the device sends. The switches
-// in TelemetryPolicy only apply to a device without an organisation
-// (standalone media before it is claimed): once claimed, every tier is on
-// whatever the policy says, because cloud features depend on the data.
+// TelemetryTiers reports which telemetry tiers the device sends. MetricsAndLogs
+// and Usage only apply to a device without an organisation (standalone media
+// before it is claimed). Once claimed, SendMetricsAndLogs decides about metrics
+// and logs, and the usage tier is always on because the cloud manages the
+// device by it.
 func (e Effective) TelemetryTiers(hasOrganisation bool) (metricsAndLogs, usage bool) {
 	if hasOrganisation {
-		return true, true
+		return !e.ClaimedMetricsAndLogsOff, true
 	}
 	return !e.MetricsAndLogsOff, !e.UsageOff
 }
