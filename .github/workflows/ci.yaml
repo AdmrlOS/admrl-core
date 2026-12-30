@@ -34,7 +34,9 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: ${{ matrix.module }}/go.mod
+          # Not go.mod's: that is the oldest Go a user of this library may build with, and its standard library has
+          # known flaws.
+          go-version: 1.27.5
           cache-dependency-path: ${{ matrix.module }}/go.sum
       - name: Vet
         run: go vet ./...
