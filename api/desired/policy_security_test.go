@@ -10,7 +10,7 @@ import (
 func TestSecurityPolicyDefaultsChangeNothing(t *testing.T) {
 	for _, p := range []*DevicePolicy{nil, {}, {Security: &SecurityPolicy{}}} {
 		e := EffectiveOf(p)
-		if e.WorkloadConfinement != "" || !e.ConsoleShell || e.RefuseOlderOS || len(e.Clamped) != 0 {
+		if e.WorkloadConfinement != "" || !e.ConsoleShell || e.RefuseOlderOS || e.HostFirewall != "" || e.RequireSignedReleases || len(e.Clamped) != 0 {
 			t.Fatalf("%+v: confinement %q shell %v refuse %v clamped %v", p, e.WorkloadConfinement, e.ConsoleShell, e.RefuseOlderOS, e.Clamped)
 		}
 	}
@@ -54,6 +54,31 @@ func TestSecurityPolicyWire(t *testing.T) {
 	// {10: {1: "enforce", 2: false}}
 	want := append([]byte{0xa1, 0x0a, 0xa2, 0x01, 0x67}, append([]byte("enforce"), 0x02, 0xf4)...)
 	if !slices.Equal(got, want) {
+		t.Fatalf("got %x want %x", got, want)
+	}
+}
+
+func TestSecurityPolicyFirewallAndSignedReleases(t *testing.T) {
+	on, off := true, false
+	org := &DevicePolicy{Security: &SecurityPolicy{HostFirewall: HostFirewallReport, RequireSignedReleases: &on}}
+	fleet := &DevicePolicy{Security: &SecurityPolicy{HostFirewall: HostFirewallEnforce}}
+	if e := EffectiveOf(Resolve(org, fleet, nil)); e.HostFirewall != HostFirewallEnforce || !e.RequireSignedReleases {
+		t.Fatalf("got %+v", e)
+	}
+	dev := &DevicePolicy{Security: &SecurityPolicy{HostFirewall: HostFirewallOff, RequireSignedReleases: &off}}
+	if e := EffectiveOf(Resolve(org, fleet, dev)); e.HostFirewall != HostFirewallOff || e.RequireSignedReleases {
+		t.Fatalf("got %+v", e)
+	}
+	bad := &DevicePolicy{Security: &SecurityPolicy{HostFirewall: "on"}}
+	if e := EffectiveOf(bad); e.HostFirewall != "" || !slices.Contains(e.Clamped, "security.hostFirewall") || len(bad.Validate()) != 1 {
+		t.Fatalf("got %+v, issues %v", e, bad.Validate())
+	}
+	got, err := cbor.Marshal(&SecurityPolicy{HostFirewall: HostFirewallReport, RequireSignedReleases: &on})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// {4: "report", 5: true}
+	if want := append([]byte{0xa2, 0x04, 0x66}, append([]byte("report"), 0x05, 0xf5)...); !slices.Equal(got, want) {
 		t.Fatalf("got %x want %x", got, want)
 	}
 }

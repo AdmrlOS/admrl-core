@@ -115,6 +115,26 @@ type SecurityPolicy struct {
 	// updates included. A rollback to the installed previous slot stays
 	// possible. Default false.
 	RefuseOlderOS *bool `json:"refuseOlderOS,omitempty" yaml:"refuseOlderOS,omitempty" cbor:"3,keyasint,omitempty"`
+	// HostFirewall filters incoming traffic to the device itself that nothing
+	// on it serves. HostFirewallReport counts it, HostFirewallEnforce drops it.
+	// Ports a workload publishes are not affected. The device's signed kernel
+	// command line may ask for a stricter mode; the stricter one wins. Empty
+	// (default): the command line decides.
+	HostFirewall string `json:"hostFirewall,omitempty" yaml:"hostFirewall,omitempty" cbor:"4,keyasint,omitempty"`
+	// RequireSignedReleases refuses an OS or agent release without a valid
+	// release signature. A wrong signature is always refused. Default false.
+	RequireSignedReleases *bool `json:"requireSignedReleases,omitempty" yaml:"requireSignedReleases,omitempty" cbor:"5,keyasint,omitempty"`
+}
+
+// SecurityPolicy.HostFirewall values.
+const (
+	HostFirewallOff     = "off"
+	HostFirewallReport  = "report"
+	HostFirewallEnforce = "enforce"
+)
+
+func validHostFirewall(v string) bool {
+	return v == "" || v == HostFirewallOff || v == HostFirewallReport || v == HostFirewallEnforce
 }
 
 func validConfinement(v string) bool {
@@ -573,6 +593,9 @@ func (p *DevicePolicy) Validate() []PolicyIssue {
 	if s := p.Security; s != nil && !validConfinement(s.WorkloadConfinement) {
 		out = append(out, PolicyIssue{"security.workloadConfinement", fmt.Sprintf("must be empty or one of %q, %q, %q", ConfinementOff, ConfinementReport, ConfinementEnforce)})
 	}
+	if s := p.Security; s != nil && !validHostFirewall(s.HostFirewall) {
+		out = append(out, PolicyIssue{"security.hostFirewall", fmt.Sprintf("must be empty or one of %q, %q, %q", HostFirewallOff, HostFirewallReport, HostFirewallEnforce)})
+	}
 	if b := p.Bootloader; b != nil && !b.valid() {
 		out = append(out, PolicyIssue{"bootloader", fmt.Sprintf("kind must be empty, %q or %q; finalize only with %q", BootloaderGRUB, BootloaderAdmiralBoot, BootloaderAdmiralBoot)})
 	}
@@ -738,6 +761,13 @@ func Resolve(layers ...*DevicePolicy) *DevicePolicy {
 				v := *s.RefuseOlderOS
 				out.Security.RefuseOlderOS = &v
 			}
+			if s.HostFirewall != "" {
+				out.Security.HostFirewall = s.HostFirewall
+			}
+			if s.RequireSignedReleases != nil {
+				v := *s.RequireSignedReleases
+				out.Security.RequireSignedReleases = &v
+			}
 		}
 		if b := l.Bootloader; b != nil && b.Kind != "" {
 			out.Bootloader = &BootloaderPolicy{Kind: b.Kind, Finalize: b.Finalize}
@@ -823,6 +853,10 @@ type Effective struct {
 	ConsoleShell bool
 	// RefuseOlderOS: see SecurityPolicy. False when unset.
 	RefuseOlderOS bool
+	// HostFirewall: see SecurityPolicy. Empty when unset or invalid.
+	HostFirewall string
+	// RequireSignedReleases: see SecurityPolicy. False when unset.
+	RequireSignedReleases bool
 
 	// Bootloader, BootloaderFinalize: see BootloaderPolicy. Empty and false
 	// when unset or invalid.
@@ -1013,6 +1047,12 @@ func EffectiveOf(p *DevicePolicy) Effective {
 		}
 		e.ConsoleShell = sec.ConsoleShell == nil || *sec.ConsoleShell
 		e.RefuseOlderOS = sec.RefuseOlderOS != nil && *sec.RefuseOlderOS
+		if validHostFirewall(sec.HostFirewall) {
+			e.HostFirewall = sec.HostFirewall
+		} else {
+			e.Clamped = append(e.Clamped, "security.hostFirewall")
+		}
+		e.RequireSignedReleases = sec.RequireSignedReleases != nil && *sec.RequireSignedReleases
 	}
 	if p != nil && p.Bootloader != nil && *p.Bootloader != (BootloaderPolicy{}) {
 		if p.Bootloader.valid() {
@@ -1131,6 +1171,9 @@ func (e Effective) Policy() *DevicePolicy {
 			WorkloadConfinement: e.WorkloadConfinement,
 			ConsoleShell:        &e.ConsoleShell,
 			RefuseOlderOS:       &e.RefuseOlderOS,
+			HostFirewall:        e.HostFirewall,
+
+			RequireSignedReleases: &e.RequireSignedReleases,
 		},
 	}
 }

@@ -151,6 +151,9 @@ type DeviceState struct {
 	// Local is local mode while the device has no organisation (Addendum
 	// C/D). Nil otherwise and on older agents.
 	Local *LocalMode `json:"local,omitempty" cbor:"36,keyasint,omitempty"`
+	// HostFirewall is the filter for traffic to the device itself. Nil on
+	// older agents.
+	HostFirewall *HostFirewall `json:"hostFirewall,omitempty" cbor:"37,keyasint,omitempty"`
 }
 
 // LocalMode reports local access of an unclaimed device.
@@ -547,6 +550,46 @@ type Time struct {
 	Source  string `json:"source,omitempty" cbor:"7,keyasint,omitempty"`
 	// AuthSkewBudgetMs is the maximum drift the NATS auth path tolerates.
 	AuthSkewBudgetMs int64 `json:"authSkewBudgetMs" cbor:"8,keyasint,omitempty"`
+	// Auth says whether the time source in use proves who it is (NTS,
+	// RFC 8915): TimeAuth*. Empty while not synced and on older agents.
+	Auth string `json:"auth,omitempty" cbor:"9,keyasint,omitempty"`
+}
+
+// Time.Auth values.
+const (
+	TimeAuthNTS      = "nts"      // the source in use is authenticated
+	TimeAuthFallback = "fallback" // NTS is configured but does not answer: plain NTP is in use
+	TimeAuthPlain    = "plain"    // no NTS source is configured
+)
+
+// HostFirewall is the filter for incoming traffic to the device itself. Ports
+// a workload publishes are forwarded, not filtered here.
+type HostFirewall struct {
+	// Mode in force: desired.HostFirewallOff, Report or Enforce.
+	Mode string `json:"mode" cbor:"1,keyasint"`
+	// Open: a service on the host network owns the device's ports, so the
+	// filter is absent while it is installed.
+	Open bool `json:"open,omitempty" cbor:"2,keyasint,omitempty"`
+	// Error is why the filter could not be loaded or read.
+	Error string `json:"error,omitempty" cbor:"3,keyasint,omitempty"`
+	// Since is when the counters below started.
+	Since time.Time `json:"since,omitzero" cbor:"4,keyasint,omitempty"`
+	// Packets and Bytes matched nothing the device serves: refused under
+	// enforce, only counted under report.
+	Packets uint64 `json:"packets" cbor:"5,keyasint,omitempty"`
+	Bytes   uint64 `json:"bytes" cbor:"6,keyasint,omitempty"`
+	// Ports are the busiest of them, at most MaxFirewallPorts.
+	Ports []FirewallPort `json:"ports,omitempty" cbor:"7,keyasint,omitempty"`
+}
+
+// MaxFirewallPorts bounds HostFirewall.Ports.
+const MaxFirewallPorts = 16
+
+// FirewallPort counts the packets for one port nothing serves.
+type FirewallPort struct {
+	Proto   string `json:"proto" cbor:"1,keyasint"` // tcp | udp
+	Port    uint16 `json:"port" cbor:"2,keyasint"`
+	Packets uint64 `json:"packets" cbor:"3,keyasint"`
 }
 
 // Filesystem is one mounted filesystem.

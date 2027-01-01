@@ -113,8 +113,8 @@ func TestPolicyEveryFieldPopulated(t *testing.T) {
 			if path == "Policy.Network.HubPQ" {
 				return
 			}
-			// security.workloadConfinement: likewise.
-			if path == "Policy.Security.WorkloadConfinement" {
+			// security.workloadConfinement and hostFirewall: likewise.
+			if path == "Policy.Security.WorkloadConfinement" || path == "Policy.Security.HostFirewall" {
 				return
 			}
 			if v.String() == "" {
