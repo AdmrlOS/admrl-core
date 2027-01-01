@@ -124,6 +124,25 @@ type SecurityPolicy struct {
 	// RequireSignedReleases refuses an OS or agent release without a valid
 	// release signature. A wrong signature is always refused. Default false.
 	RequireSignedReleases *bool `json:"requireSignedReleases,omitempty" yaml:"requireSignedReleases,omitempty" cbor:"5,keyasint,omitempty"`
+	// AgentVerify is what the device's launcher does with an agent whose
+	// release signature does not verify. AgentVerifyEnforce starts only an agent
+	// that verifies or that the device held when the setting was armed; the
+	// device keeps the setting in its firmware variables (on a board without
+	// them, in a file on its disk: state.AgentVerify.Store). AgentVerifyReport
+	// starts it and reports it. The signed kernel command line may ask for a
+	// stricter mode; the stricter one wins. Empty (default): the command line
+	// decides.
+	AgentVerify string `json:"agentVerify,omitempty" yaml:"agentVerify,omitempty" cbor:"6,keyasint,omitempty"`
+}
+
+// SecurityPolicy.AgentVerify values.
+const (
+	AgentVerifyReport  = "report"
+	AgentVerifyEnforce = "enforce"
+)
+
+func validAgentVerify(v string) bool {
+	return v == "" || v == AgentVerifyReport || v == AgentVerifyEnforce
 }
 
 // SecurityPolicy.HostFirewall values.
@@ -596,6 +615,9 @@ func (p *DevicePolicy) Validate() []PolicyIssue {
 	if s := p.Security; s != nil && !validHostFirewall(s.HostFirewall) {
 		out = append(out, PolicyIssue{"security.hostFirewall", fmt.Sprintf("must be empty or one of %q, %q, %q", HostFirewallOff, HostFirewallReport, HostFirewallEnforce)})
 	}
+	if s := p.Security; s != nil && !validAgentVerify(s.AgentVerify) {
+		out = append(out, PolicyIssue{"security.agentVerify", fmt.Sprintf("must be empty or one of %q, %q", AgentVerifyReport, AgentVerifyEnforce)})
+	}
 	if b := p.Bootloader; b != nil && !b.valid() {
 		out = append(out, PolicyIssue{"bootloader", fmt.Sprintf("kind must be empty, %q or %q; finalize only with %q", BootloaderGRUB, BootloaderAdmiralBoot, BootloaderAdmiralBoot)})
 	}
@@ -768,6 +790,9 @@ func Resolve(layers ...*DevicePolicy) *DevicePolicy {
 				v := *s.RequireSignedReleases
 				out.Security.RequireSignedReleases = &v
 			}
+			if s.AgentVerify != "" {
+				out.Security.AgentVerify = s.AgentVerify
+			}
 		}
 		if b := l.Bootloader; b != nil && b.Kind != "" {
 			out.Bootloader = &BootloaderPolicy{Kind: b.Kind, Finalize: b.Finalize}
@@ -857,6 +882,8 @@ type Effective struct {
 	HostFirewall string
 	// RequireSignedReleases: see SecurityPolicy. False when unset.
 	RequireSignedReleases bool
+	// AgentVerify: see SecurityPolicy. Empty when unset or invalid.
+	AgentVerify string
 
 	// Bootloader, BootloaderFinalize: see BootloaderPolicy. Empty and false
 	// when unset or invalid.
@@ -1053,6 +1080,11 @@ func EffectiveOf(p *DevicePolicy) Effective {
 			e.Clamped = append(e.Clamped, "security.hostFirewall")
 		}
 		e.RequireSignedReleases = sec.RequireSignedReleases != nil && *sec.RequireSignedReleases
+		if validAgentVerify(sec.AgentVerify) {
+			e.AgentVerify = sec.AgentVerify
+		} else {
+			e.Clamped = append(e.Clamped, "security.agentVerify")
+		}
 	}
 	if p != nil && p.Bootloader != nil && *p.Bootloader != (BootloaderPolicy{}) {
 		if p.Bootloader.valid() {
@@ -1174,6 +1206,7 @@ func (e Effective) Policy() *DevicePolicy {
 			HostFirewall:        e.HostFirewall,
 
 			RequireSignedReleases: &e.RequireSignedReleases,
+			AgentVerify:           e.AgentVerify,
 		},
 	}
 }

@@ -82,3 +82,28 @@ func TestSecurityPolicyFirewallAndSignedReleases(t *testing.T) {
 		t.Fatalf("got %x want %x", got, want)
 	}
 }
+
+func TestSecurityPolicyAgentVerify(t *testing.T) {
+	org := &DevicePolicy{Security: &SecurityPolicy{AgentVerify: AgentVerifyEnforce}}
+	if e := EffectiveOf(Resolve(org, nil, nil)); e.AgentVerify != AgentVerifyEnforce || e.Policy().Security.AgentVerify != AgentVerifyEnforce {
+		t.Fatalf("got %+v", e)
+	}
+	if e := EffectiveOf(Resolve(org, &DevicePolicy{Security: &SecurityPolicy{AgentVerify: AgentVerifyReport}})); e.AgentVerify != AgentVerifyReport {
+		t.Fatalf("a fleet cannot opt out of the organisation's setting: %+v", e)
+	}
+	if e := EffectiveOf(nil); e.AgentVerify != "" {
+		t.Fatalf("default %q", e.AgentVerify)
+	}
+	bad := &DevicePolicy{Security: &SecurityPolicy{AgentVerify: "off"}}
+	if e := EffectiveOf(bad); e.AgentVerify != "" || !slices.Contains(e.Clamped, "security.agentVerify") || len(bad.Validate()) != 1 {
+		t.Fatalf("got %+v, issues %v", e, bad.Validate())
+	}
+	got, err := cbor.Marshal(&SecurityPolicy{AgentVerify: AgentVerifyReport})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// {6: "report"}
+	if want := append([]byte{0xa1, 0x06, 0x66}, "report"...); !slices.Equal(got, want) {
+		t.Fatalf("got %x want %x", got, want)
+	}
+}

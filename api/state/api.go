@@ -154,6 +154,10 @@ type DeviceState struct {
 	// HostFirewall is the filter for traffic to the device itself. Nil on
 	// older agents.
 	HostFirewall *HostFirewall `json:"hostFirewall,omitempty" cbor:"37,keyasint,omitempty"`
+	// AgentVerify is the launcher's check of the running agent and whether the
+	// device holds the fleet's enforce setting. Nil on older agents, and on an OS
+	// image whose launcher does not check unless the policy asks it to.
+	AgentVerify *AgentVerify `json:"agentVerify,omitempty" cbor:"38,keyasint,omitempty"`
 }
 
 // LocalMode reports local access of an unclaimed device.
@@ -581,6 +585,36 @@ type HostFirewall struct {
 	// Ports are the busiest of them, at most MaxFirewallPorts.
 	Ports []FirewallPort `json:"ports,omitempty" cbor:"7,keyasint,omitempty"`
 }
+
+// AgentVerify is the launcher's check of the agent it started, and the state
+// of desired.SecurityPolicy.AgentVerify on the device.
+type AgentVerify struct {
+	// Mode the launcher used at this start: "report" or "enforce". A change of
+	// the setting reaches it at the next start of the agent. Empty, like
+	// Result, when the launcher of the OS image does not check.
+	Mode string `json:"mode" cbor:"1,keyasint"`
+	// Result: AgentVerifyOK, AgentVerifyUnsigned or AgentVerifyBad.
+	Result string `json:"result" cbor:"2,keyasint"`
+	// Detail is the launcher's reason, for people.
+	Detail string `json:"detail,omitempty" cbor:"3,keyasint,omitempty"`
+	// Armed: the device holds the enforce setting where its launcher reads it.
+	Armed bool `json:"armed,omitempty" cbor:"4,keyasint,omitempty"`
+	// Store is where: AgentVerifyFirmware, which writing the disk cannot
+	// change, or AgentVerifyDisk, which it can.
+	Store string `json:"store,omitempty" cbor:"5,keyasint,omitempty"`
+	// Waiting is why Armed is not yet what the policy asks for.
+	Waiting string `json:"waiting,omitempty" cbor:"6,keyasint,omitempty"`
+}
+
+// AgentVerify.Result and AgentVerify.Store values.
+const (
+	AgentVerifyOK       = "ok"
+	AgentVerifyUnsigned = "unsigned"
+	AgentVerifyBad      = "bad"
+
+	AgentVerifyFirmware = "firmware"
+	AgentVerifyDisk     = "disk"
+)
 
 // MaxFirewallPorts bounds HostFirewall.Ports.
 const MaxFirewallPorts = 16
