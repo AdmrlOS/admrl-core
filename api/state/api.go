@@ -158,6 +158,22 @@ type DeviceState struct {
 	// device holds the fleet's enforce setting. Nil on older agents, and on an OS
 	// image whose launcher does not check unless the policy asks it to.
 	AgentVerify *AgentVerify `json:"agentVerify,omitempty" cbor:"38,keyasint,omitempty"`
+	// ThreatDetection is the detector and how far its events have got. Nil
+	// while the setting is off, and on older agents.
+	ThreatDetection *ThreatDetection `json:"threatDetection,omitempty" cbor:"39,keyasint,omitempty"`
+}
+
+// ThreatDetection is the state of the device's detector (package security).
+type ThreatDetection struct {
+	// Mode that runs: desired.ThreatDetectionEvents or ...Processes.
+	Mode string `json:"mode" cbor:"1,keyasint"`
+	// Seq is the number of the last event of this boot: a receiver that has not
+	// seen it is missing some. 0: none yet.
+	Seq uint64 `json:"seq,omitempty" cbor:"2,keyasint,omitempty"`
+	// Suppressed is how many events of this boot went over the hourly limit.
+	Suppressed uint64 `json:"suppressed,omitempty" cbor:"3,keyasint,omitempty"`
+	// Error is why a part of it does not run.
+	Error string `json:"error,omitempty" cbor:"4,keyasint,omitempty"`
 }
 
 // LocalMode reports local access of an unclaimed device.

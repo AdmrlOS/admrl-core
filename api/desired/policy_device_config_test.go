@@ -114,7 +114,7 @@ func TestPolicyEveryFieldPopulated(t *testing.T) {
 				return
 			}
 			// security.workloadConfinement, hostFirewall and agentVerify: likewise.
-			if path == "Policy.Security.WorkloadConfinement" || path == "Policy.Security.HostFirewall" || path == "Policy.Security.AgentVerify" {
+			if path == "Policy.Security.WorkloadConfinement" || path == "Policy.Security.HostFirewall" || path == "Policy.Security.AgentVerify" || path == "Policy.Security.ThreatDetection" {
 				return
 			}
 			if v.String() == "" {

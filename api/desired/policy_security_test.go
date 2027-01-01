@@ -125,3 +125,28 @@ func TestSecurityPolicyFIPSMode(t *testing.T) {
 		t.Fatalf("got %x %v", got, err)
 	}
 }
+
+func TestSecurityPolicyThreatDetection(t *testing.T) {
+	org := &DevicePolicy{Security: &SecurityPolicy{ThreatDetection: ThreatDetectionProcesses}}
+	if e := EffectiveOf(Resolve(org, nil, nil)); e.ThreatDetection != ThreatDetectionProcesses || e.Policy().Security.ThreatDetection != ThreatDetectionProcesses {
+		t.Fatalf("got %+v", e)
+	}
+	if e := EffectiveOf(Resolve(org, &DevicePolicy{Security: &SecurityPolicy{ThreatDetection: ThreatDetectionOff}})); e.ThreatDetection != ThreatDetectionOff {
+		t.Fatalf("a fleet cannot turn the organisation's setting off: %+v", e)
+	}
+	if e := EffectiveOf(nil); e.ThreatDetection != "" {
+		t.Fatalf("default %q", e.ThreatDetection)
+	}
+	bad := &DevicePolicy{Security: &SecurityPolicy{ThreatDetection: "on"}}
+	if e := EffectiveOf(bad); e.ThreatDetection != "" || !slices.Contains(e.Clamped, "security.threatDetection") || len(bad.Validate()) != 1 {
+		t.Fatalf("got %+v, issues %v", e, bad.Validate())
+	}
+	got, err := cbor.Marshal(&SecurityPolicy{ThreatDetection: ThreatDetectionEvents})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// {8: "events"}
+	if want := append([]byte{0xa1, 0x08, 0x66}, "events"...); !slices.Equal(got, want) {
+		t.Fatalf("got %x want %x", got, want)
+	}
+}

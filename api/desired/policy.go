@@ -137,6 +137,23 @@ type SecurityPolicy struct {
 	// from its next start. Unset and false: off. What runs is reported in
 	// state.System.FIPSModule.
 	FIPSMode *bool `json:"fipsMode,omitempty" yaml:"fipsMode,omitempty" cbor:"7,keyasint,omitempty"`
+	// ThreatDetection sends security events (package security) to the
+	// organisation's audit log. ThreatDetectionEvents reports what the agent
+	// itself refuses, blocks or opens; ThreatDetectionProcesses also watches
+	// what programs start. They are sent with the telemetry tiers off too.
+	// Empty (default): off.
+	ThreatDetection string `json:"threatDetection,omitempty" yaml:"threatDetection,omitempty" cbor:"8,keyasint,omitempty"`
+}
+
+// SecurityPolicy.ThreatDetection values.
+const (
+	ThreatDetectionOff       = "off"
+	ThreatDetectionEvents    = "events"
+	ThreatDetectionProcesses = "processes"
+)
+
+func validThreatDetection(v string) bool {
+	return v == "" || v == ThreatDetectionOff || v == ThreatDetectionEvents || v == ThreatDetectionProcesses
 }
 
 // SecurityPolicy.AgentVerify values.
@@ -619,6 +636,9 @@ func (p *DevicePolicy) Validate() []PolicyIssue {
 	if s := p.Security; s != nil && !validHostFirewall(s.HostFirewall) {
 		out = append(out, PolicyIssue{"security.hostFirewall", fmt.Sprintf("must be empty or one of %q, %q, %q", HostFirewallOff, HostFirewallReport, HostFirewallEnforce)})
 	}
+	if s := p.Security; s != nil && !validThreatDetection(s.ThreatDetection) {
+		out = append(out, PolicyIssue{"security.threatDetection", fmt.Sprintf("must be empty or one of %q, %q, %q", ThreatDetectionOff, ThreatDetectionEvents, ThreatDetectionProcesses)})
+	}
 	if s := p.Security; s != nil && !validAgentVerify(s.AgentVerify) {
 		out = append(out, PolicyIssue{"security.agentVerify", fmt.Sprintf("must be empty or one of %q, %q", AgentVerifyReport, AgentVerifyEnforce)})
 	}
@@ -794,6 +814,9 @@ func Resolve(layers ...*DevicePolicy) *DevicePolicy {
 				v := *s.RequireSignedReleases
 				out.Security.RequireSignedReleases = &v
 			}
+			if s.ThreatDetection != "" {
+				out.Security.ThreatDetection = s.ThreatDetection
+			}
 			if s.AgentVerify != "" {
 				out.Security.AgentVerify = s.AgentVerify
 			}
@@ -890,6 +913,8 @@ type Effective struct {
 	HostFirewall string
 	// RequireSignedReleases: see SecurityPolicy. False when unset.
 	RequireSignedReleases bool
+	// ThreatDetection: see SecurityPolicy. Empty when unset or invalid.
+	ThreatDetection string
 	// AgentVerify: see SecurityPolicy. Empty when unset or invalid.
 	AgentVerify string
 	// FIPSMode: see SecurityPolicy. False when unset.
@@ -1091,6 +1116,11 @@ func EffectiveOf(p *DevicePolicy) Effective {
 		}
 		e.RequireSignedReleases = sec.RequireSignedReleases != nil && *sec.RequireSignedReleases
 		e.FIPSMode = sec.FIPSMode != nil && *sec.FIPSMode
+		if validThreatDetection(sec.ThreatDetection) {
+			e.ThreatDetection = sec.ThreatDetection
+		} else {
+			e.Clamped = append(e.Clamped, "security.threatDetection")
+		}
 		if validAgentVerify(sec.AgentVerify) {
 			e.AgentVerify = sec.AgentVerify
 		} else {
@@ -1217,6 +1247,7 @@ func (e Effective) Policy() *DevicePolicy {
 			HostFirewall:        e.HostFirewall,
 
 			RequireSignedReleases: &e.RequireSignedReleases,
+			ThreatDetection:       e.ThreatDetection,
 			AgentVerify:           e.AgentVerify,
 			FIPSMode:              &e.FIPSMode,
 		},
