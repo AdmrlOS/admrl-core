@@ -337,6 +337,9 @@ type System struct {
 	// HeaderFunctions lists what this board and OS offer; nil when the board
 	// or the OS has no header setting.
 	HeaderFunctions []desired.HeaderFunction `json:"headerFunctions,omitempty" cbor:"18,keyasint,omitempty"`
+	// FIPSModule is the version of the agent's cryptographic module while it
+	// runs in FIPS mode; "" while it does not.
+	FIPSModule string `json:"fipsModule,omitempty" cbor:"19,keyasint,omitempty"`
 }
 
 // ThermalZone is one /sys/class/thermal zone.

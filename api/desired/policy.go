@@ -133,6 +133,10 @@ type SecurityPolicy struct {
 	// stricter mode; the stricter one wins. Empty (default): the command line
 	// decides.
 	AgentVerify string `json:"agentVerify,omitempty" yaml:"agentVerify,omitempty" cbor:"6,keyasint,omitempty"`
+	// FIPSMode runs the agent's cryptographic module (FIPS 140-3) in FIPS mode
+	// from its next start. Unset and false: off. What runs is reported in
+	// state.System.FIPSModule.
+	FIPSMode *bool `json:"fipsMode,omitempty" yaml:"fipsMode,omitempty" cbor:"7,keyasint,omitempty"`
 }
 
 // SecurityPolicy.AgentVerify values.
@@ -793,6 +797,10 @@ func Resolve(layers ...*DevicePolicy) *DevicePolicy {
 			if s.AgentVerify != "" {
 				out.Security.AgentVerify = s.AgentVerify
 			}
+			if s.FIPSMode != nil {
+				v := *s.FIPSMode
+				out.Security.FIPSMode = &v
+			}
 		}
 		if b := l.Bootloader; b != nil && b.Kind != "" {
 			out.Bootloader = &BootloaderPolicy{Kind: b.Kind, Finalize: b.Finalize}
@@ -884,6 +892,8 @@ type Effective struct {
 	RequireSignedReleases bool
 	// AgentVerify: see SecurityPolicy. Empty when unset or invalid.
 	AgentVerify string
+	// FIPSMode: see SecurityPolicy. False when unset.
+	FIPSMode bool
 
 	// Bootloader, BootloaderFinalize: see BootloaderPolicy. Empty and false
 	// when unset or invalid.
@@ -1080,6 +1090,7 @@ func EffectiveOf(p *DevicePolicy) Effective {
 			e.Clamped = append(e.Clamped, "security.hostFirewall")
 		}
 		e.RequireSignedReleases = sec.RequireSignedReleases != nil && *sec.RequireSignedReleases
+		e.FIPSMode = sec.FIPSMode != nil && *sec.FIPSMode
 		if validAgentVerify(sec.AgentVerify) {
 			e.AgentVerify = sec.AgentVerify
 		} else {
@@ -1207,6 +1218,7 @@ func (e Effective) Policy() *DevicePolicy {
 
 			RequireSignedReleases: &e.RequireSignedReleases,
 			AgentVerify:           e.AgentVerify,
+			FIPSMode:              &e.FIPSMode,
 		},
 	}
 }

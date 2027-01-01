@@ -107,3 +107,21 @@ func TestSecurityPolicyAgentVerify(t *testing.T) {
 		t.Fatalf("got %x want %x", got, want)
 	}
 }
+
+func TestSecurityPolicyFIPSMode(t *testing.T) {
+	on, off := true, false
+	fleet := &DevicePolicy{Security: &SecurityPolicy{FIPSMode: &on}}
+	if e := EffectiveOf(Resolve(nil, fleet, nil)); !e.FIPSMode || !*e.Policy().Security.FIPSMode {
+		t.Fatal("the fleet's setting is lost")
+	}
+	if e := EffectiveOf(Resolve(nil, fleet, &DevicePolicy{Security: &SecurityPolicy{FIPSMode: &off}})); e.FIPSMode {
+		t.Fatal("the device's setting does not win")
+	}
+	if EffectiveOf(nil).FIPSMode {
+		t.Fatal("on by default")
+	}
+	// {7: true}
+	if got, err := cbor.Marshal(&SecurityPolicy{FIPSMode: &on}); err != nil || !slices.Equal(got, []byte{0xa1, 0x07, 0xf5}) {
+		t.Fatalf("got %x %v", got, err)
+	}
+}
